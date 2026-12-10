@@ -1,0 +1,21 @@
+# Dependencies
+node_modules/
+
+# Environment secrets (keep the example template tracked)
+.env
+.env.*
+!.env.example
+
+# Build output
+dist/
+
+# Runtime upload scratch space (keep the folder itself tracked)
+uploads/*
+!uploads/.gitkeep
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
