@@ -55,7 +55,7 @@ Requirements are governed by **OC-SRS-001 v1.1** (the single source of truth; se
 | Phase | Deliverable | Status |
 |---|---|---|
 | 0 | Repository, tooling & alignment fixes (`/api/v1/health`, env validation, logging, CI) | ✅ Done |
-| 1 | Database migrations (extended `history`, `files`, `guest_sessions`, `usage_events`) | ⬜ |
+| 1 | Database migrations (extended `history`, `files`, `guest_sessions`, `usage_events`) | ✅ Done |
 | 2 | Auth & guest sessions API | ⬜ |
 | 3 | Cloudflare R2 storage & upload API | ⬜ |
 | 4 | Async task engine (Redis/BullMQ worker) & 2-hour retention | ⬜ |
@@ -72,6 +72,7 @@ Requires Node.js 20+ (see `.nvmrc`).
 
 1. Install dependencies from the repository root: `npm install`
 2. Copy `server/.env.example` to `server/.env` and fill in the values (never commit `server/.env`).
-3. Start the API in development: `npm run dev`, then open `/api/v1/health` on the port set in `server/.env`.
+3. Create or update the database tables: `npm run migrate:up -w server`
+4. Start the API in development: `npm run dev`, then open `/api/v1/health` on the port set in `server/.env`.
 
-Other scripts (run from the root): `npm test`, `npm run lint`, `npm run format`.
+Other scripts (run from the root): `npm test`, `npm run lint`, `npm run format`. New migrations: `npm run migrate:create -w server -- <name>` (SQL files in `server/migrations`).
