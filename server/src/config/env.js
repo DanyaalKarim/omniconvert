@@ -4,7 +4,7 @@
  *
  * - Loads server/.env (path-anchored, cwd-safe). Hosted platforms inject real env vars instead.
  * - Names a missing variable but NEVER prints its value.
- * - Variables for services that arrive in later phases (R2, Redis, Gotenberg) are only
+ * - Variables for services that arrive in later phases (object storage, Redis, Gotenberg) are only
  *   mandatory in production; in development they produce a warning instead.
  */
 
@@ -83,6 +83,8 @@ function loadConfig(env = process.env) {
       bucket: env.STORAGE_BUCKET || null,
       accessKeyId: env.STORAGE_ACCESS_KEY_ID || null,
       secretAccessKey: env.STORAGE_SECRET_ACCESS_KEY || null,
+      // Optional: worked out from Backblaze/AWS endpoints, "auto" otherwise (R2).
+      region: env.STORAGE_REGION || null,
     }),
     redisUrl: env.REDIS_URL || null,
     gotenbergUrl: env.GOTENBERG_URL || null,

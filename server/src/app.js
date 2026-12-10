@@ -16,17 +16,20 @@ const { createOriginCheck } = require('./middleware/originCheck');
 const { createIdentify, createEnsureGuestSession } = require('./middleware/authMiddleware');
 const { createHealthRouter } = require('./routes/healthRoutes');
 const { createAuthRouter } = require('./routes/authRoutes');
+const { createFileRouter } = require('./routes/fileRoutes');
 const { notFound, errorHandler } = require('./middleware/errorHandler');
 
 /**
  * @param {object} deps
  * @param {object} deps.config      Validated config (src/config/env.js)
  * @param {import('pg').Pool} [deps.db]  Database pool; feature routes are mounted only with one
+ * @param {object} [deps.storage]   Object storage (src/services/storageService.js); uploads
+ *                                  answer 503 STORAGE_NOT_CONFIGURED without it
  * @param {object} [deps.checks]    Health checks
  * @param {object} [deps.rateLimits] Overrides, e.g. { authPerMinute } (tests)
  * @param {(app: express.Express, helpers: object) => void} [deps.extendRoutes] Test hook
  */
-function createApp({ config, db, checks = {}, rateLimits = {}, extendRoutes }) {
+function createApp({ config, db, storage, checks = {}, rateLimits = {}, extendRoutes }) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', config.trustProxy ?? 0);
@@ -54,8 +57,10 @@ function createApp({ config, db, checks = {}, rateLimits = {}, extendRoutes }) {
 
   if (db) {
     v1.use(createIdentify({ db, config }));
+    const ensureGuestSession = createEnsureGuestSession({ db, config });
     v1.use(createAuthRouter({ db, config, authLimiter: limiters.auth }));
-    extendRoutes?.(v1, { ensureGuestSession: createEnsureGuestSession({ db, config }) });
+    v1.use(createFileRouter({ db, storage, ensureGuestSession, uploadLimiter: limiters.uploads }));
+    extendRoutes?.(v1, { ensureGuestSession });
   }
 
   app.use('/api/v1', v1); // SRS DC-2: every route is versioned
