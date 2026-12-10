@@ -10,6 +10,7 @@ const {
   registerSchema,
   loginSchema,
   deleteAccountSchema,
+  updateAccountSchema,
 } = require('../validators/authValidators');
 const { createAuthController } = require('../controllers/authController');
 
@@ -21,6 +22,7 @@ function createAuthRouter({ db, config, authLimiter }) {
   router.post('/auth/login', authLimiter, validateBody(loginSchema), auth.login);
   router.post('/auth/logout', auth.logout);
   router.get('/auth/me', requireUser, auth.me);
+  router.patch('/account', requireUser, validateBody(updateAccountSchema), auth.updateAccount);
   router.delete('/account', requireUser, validateBody(deleteAccountSchema), auth.deleteAccount);
 
   return router;

@@ -65,8 +65,8 @@ export function Footer({ catalogue }: { catalogue: Catalogue }) {
               </Link>
             </li>
             <li>
-              <Link href="/#privacy" className="text-ink-muted hover:text-ink">
-                Privacy promise
+              <Link href="/security" className="text-ink-muted hover:text-ink">
+                Security & privacy
               </Link>
             </li>
           </ul>

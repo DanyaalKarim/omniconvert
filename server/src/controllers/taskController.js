@@ -181,7 +181,7 @@ function createTaskController({ db, storage, queue, config }) {
     const { page, limit } = parsed.data;
     const { rows, total } = await listHistory(db, req.user.id, parsed.data);
     sendSuccess(res, {
-      items: rows.map((row) => toPublicTask(row)),
+      items: rows.map(({ row, outputs }) => toPublicTask(row, outputs)),
       page,
       limit,
       total,

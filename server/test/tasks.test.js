@@ -323,6 +323,19 @@ describe.skipIf(!testDatabaseUrl)('tasks and history API', () => {
       expect((await agent.get('/api/v1/history?limit=500')).status).toBe(400);
     });
 
+    it('includes each row’s result file while it can still be downloaded', async () => {
+      const [item] = (await agent.get('/api/v1/history?limit=1')).body.items;
+      expect(item.outputs).toEqual([
+        expect.objectContaining({ mimeType: 'application/pdf', pageCount: 3 }),
+      ]);
+      await db().query(
+        `UPDATE files SET created_at = now() - interval '3 hours', expires_at = now() - interval '1 minute' WHERE task_id = $1`,
+        [item.id]
+      );
+      const [again] = (await agent.get('/api/v1/history?limit=1')).body.items;
+      expect(again.outputs).toEqual([]);
+    });
+
     it('is for accounts only', async () => {
       expect((await request(app).get('/api/v1/history')).status).toBe(401);
     });
@@ -387,6 +400,30 @@ describe.skipIf(!testDatabaseUrl)('tasks and history API', () => {
         res.body.task.id,
       ]);
       expect(rows[0].engine).toBe('sharp+pdf-lib');
+    });
+
+    it('accepts one rotation per image and stores it only when used (FR-T02-04)', async () => {
+      const agent = request.agent(app);
+      const ids = [
+        await upload(agent, photo, 'a.png', 'image-to-pdf'),
+        await upload(agent, photo, 'b.png', 'image-to-pdf'),
+      ];
+      const wrongLength = await startTool(agent, 'image-to-pdf', ids, { rotations: [90] });
+      expect(wrongLength.status).toBe(400);
+      expect(wrongLength.body.error.details[0].field).toBe('options.rotations');
+      const badAngle = await startTool(agent, 'image-to-pdf', ids, { rotations: [45, 0] });
+      expect(badAngle.status).toBe(400);
+
+      const ok = await startTool(agent, 'image-to-pdf', ids, { rotations: [90, 0] });
+      expect(ok.status).toBe(202);
+      expect(ok.body.task.options.rotations).toEqual([90, 0]);
+      await runWorker(ok.body.task.id);
+      const pdf = await PDFDocument.load((await downloadOf(agent, ok.body.task.id)).body);
+      expect(pdf.getPageCount()).toBe(2);
+
+      const plainIds = [await upload(agent, photo, 'c.png', 'image-to-pdf')];
+      const plain = await startTool(agent, 'image-to-pdf', plainIds, { rotations: [0] });
+      expect(plain.body.task.options).not.toHaveProperty('rotations');
     });
 
     it('refuses unknown options and values outside the list', async () => {

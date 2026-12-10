@@ -13,8 +13,17 @@ const createTaskSchema = z.object({
     .min(1, 'Add at least one file.')
     .max(200, 'Too many files.'),
   // Per-tool options; Merge PDF has none in the MVP. Passwords never belong here.
+  // A list holds one value per file (e.g. rotations); the tool's config checks each value.
   options: z
-    .record(z.string(), z.union([z.string().max(200), z.number(), z.boolean()]))
+    .record(
+      z.string(),
+      z.union([
+        z.string().max(200),
+        z.number(),
+        z.boolean(),
+        z.array(z.union([z.string().max(200), z.number()])).max(200),
+      ])
+    )
     .refine((value) => Object.keys(value).length <= 20, 'Too many options.')
     .refine((value) => !Object.hasOwn(value, 'password'), 'Passwords are not accepted here.')
     .default({}),

@@ -56,8 +56,8 @@ Requirements are governed by **OC-SRS-001 v1.1** (the single source of truth; se
 | 5 | Conversion framework + Merge PDF, Image → PDF | ✅ Done |
 | 5A | Worker containers + Gotenberg + high-fidelity Word → PDF (CR-12) | 🟡 Built; live Gotenberg check pending |
 | 6 | Frontend foundation & premium design system (Next.js, CR-14) | ✅ Done |
-| 7 | Frontend core flow (upload → workspace → processing → result) | 🟡 Built with Phase 6; polish pending |
-| 8 | Accounts UI, dashboard & trust pages | ⬜ |
+| 7 | Frontend core flow (upload → workspace → processing → result) | ✅ Done (PDF previews, per-image rotate) |
+| 8 | Accounts UI, dashboard & trust pages | ✅ Done (dashboard, account settings, security page) |
 | 9 | MVP hardening, QA & launch | ⬜ |
 
 ## Getting Started

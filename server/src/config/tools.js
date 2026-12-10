@@ -34,6 +34,13 @@ const choice = (values, defaultValue, label) =>
   Object.freeze({ type: 'choice', values: Object.freeze(values), default: defaultValue, label });
 
 /**
+ * An option set per input file, in the same order as the files (e.g. FR-T02-04 rotate per image).
+ * Sent as an array; left out when every file uses the default.
+ */
+const perFile = (values, defaultValue, label) =>
+  Object.freeze({ type: 'perFile', values: Object.freeze(values), default: defaultValue, label });
+
+/**
  * Tools that can run as tasks today: the worker has a processor for each (SRS NFR-SCA-04 queue
  * classes: `light` for pdf-lib/sharp work, `office` for LibreOffice through Gotenberg).
  * `options` lists every option the tool accepts; anything else is refused.
@@ -54,6 +61,10 @@ const TASK_TOOLS = Object.freeze({
       pageSize: choice(['a4', 'letter', 'fit'], 'a4', 'Page size'),
       orientation: choice(['portrait', 'landscape'], 'portrait', 'Orientation'),
       margin: choice(['none', 'small', 'large'], 'none', 'Margin'),
+    }),
+    // FR-T02-04: clockwise rotation per image, in degrees.
+    fileOptions: Object.freeze({
+      rotations: perFile([0, 90, 180, 270], 0, 'Rotation'),
     }),
   }),
   // T12 (CR-12): Tier A engine — Gotenberg 8 / LibreOffice headless. Batches are Premium.

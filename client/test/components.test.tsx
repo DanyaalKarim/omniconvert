@@ -115,3 +115,23 @@ describe('UploadZone', () => {
     expect(await axeViolations(container)).toEqual([]);
   });
 });
+
+describe('Security & privacy page (OC-UXD-001 §7.11)', () => {
+  it('explains the file lifecycle in four steps and passes axe', async () => {
+    const { default: SecurityPage } = await import('@/app/security/page');
+    const { container } = render(<SecurityPage />);
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Your documents stay yours' })
+    ).toBeInTheDocument();
+    for (const step of [
+      'Upload, encrypted',
+      'Processed automatically',
+      'Only you get the link',
+      'Deleted within 2 hours',
+    ]) {
+      expect(screen.getByRole('heading', { level: 3, name: step })).toBeInTheDocument();
+    }
+    expect(screen.getByRole('heading', { name: 'Never used for AI' })).toBeInTheDocument();
+    expect(await axeViolations(container)).toEqual([]);
+  });
+});

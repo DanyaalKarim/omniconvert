@@ -1,5 +1,15 @@
 /** Landing sections below the grid — OC-UXD-001 §7.1. Static, server-rendered. */
-import { Crown, Eye, Lock, Timer, Upload, SlidersHorizontal, Download } from 'lucide-react';
+import Link from 'next/link';
+import {
+  ArrowRight,
+  Crown,
+  Eye,
+  Lock,
+  Timer,
+  Upload,
+  SlidersHorizontal,
+  Download,
+} from 'lucide-react';
 import { ButtonLink } from '@/components/ui/Button';
 
 const STEPS = [
@@ -81,6 +91,12 @@ export function PrivacySection() {
           </li>
         ))}
       </ul>
+      <Link
+        href="/security"
+        className="mt-6 inline-flex items-center gap-1.5 font-semibold text-link underline-offset-4 hover:underline"
+      >
+        How we protect your files <ArrowRight aria-hidden="true" size={16} />
+      </Link>
     </section>
   );
 }
@@ -88,6 +104,7 @@ export function PrivacySection() {
 export function PremiumBand() {
   return (
     <section
+      id="premium"
       aria-labelledby="premium-heading"
       className="relative overflow-hidden rounded-xl bg-neutral-950 p-8 text-white md:p-12"
     >

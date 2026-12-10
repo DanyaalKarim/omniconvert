@@ -245,6 +245,37 @@ describe.skipIf(!testDatabaseUrl)('auth and guest sessions API', () => {
     });
   });
 
+  describe('PATCH /account (FR-AUTH-13, appearance)', () => {
+    it('updates the display name and theme preference', async () => {
+      const agent = request.agent(app);
+      await agent.post('/api/v1/auth/register').send({ email: uniqueEmail(), password: PASSWORD });
+
+      const res = await agent
+        .patch('/api/v1/account')
+        .send({ name: '  Ayesha  ', themePreference: 'dark' });
+      expect(res.status).toBe(200);
+      expect(res.body.user).toMatchObject({ name: 'Ayesha', themePreference: 'dark' });
+      expect((await agent.get('/api/v1/auth/me')).body.user.themePreference).toBe('dark');
+
+      const cleared = await agent.patch('/api/v1/account').send({ name: '' });
+      expect(cleared.body.user.name).toBeNull();
+    });
+
+    it('refuses unknown fields, bad values and empty bodies', async () => {
+      const agent = request.agent(app);
+      await agent.post('/api/v1/auth/register').send({ email: uniqueEmail(), password: PASSWORD });
+      expect((await agent.patch('/api/v1/account').send({ plan: 'premium' })).status).toBe(400);
+      expect((await agent.patch('/api/v1/account').send({ themePreference: 'blue' })).status).toBe(
+        400
+      );
+      expect((await agent.patch('/api/v1/account').send({})).status).toBe(400);
+    });
+
+    it('requires sign-in', async () => {
+      expect((await request(app).patch('/api/v1/account').send({ name: 'x' })).status).toBe(401);
+    });
+  });
+
   describe('DELETE /account (FR-AUTH-14)', () => {
     it('requires the account email as confirmation, then deletes everything', async () => {
       const email = uniqueEmail();

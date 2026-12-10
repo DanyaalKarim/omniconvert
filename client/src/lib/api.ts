@@ -2,7 +2,19 @@
  * Browser-side API client. Every call sends cookies (guest session or sign-in) and turns the
  * API's error envelope { success: false, error: { code, message, details } } into ApiError.
  */
-import type { Catalogue, Task, Tool, UploadedFile, User } from './types';
+import type {
+  Account,
+  Catalogue,
+  HistoryPage,
+  Task,
+  TaskStatus,
+  ThemePreference,
+  Tool,
+  UploadedFile,
+  User,
+} from './types';
+
+export type TaskOptions = Record<string, string | number[]>;
 
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:5000/api/v1').replace(
   /\/+$/,
@@ -65,7 +77,7 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
 export const api = {
   catalogue: () => request<Catalogue>('/tools'),
   tool: (slug: string) => request<{ plan: Catalogue['plan']; tool: Tool }>(`/tools/${slug}`),
-  me: () => request<{ user: User }>('/auth/me'),
+  me: () => request<Account>('/auth/me'),
   login: (email: string, password: string) =>
     request<{ user: User }>('/auth/login', {
       method: 'POST',
@@ -78,7 +90,7 @@ export const api = {
     }),
   logout: () => request<void>('/auth/logout', { method: 'POST' }),
   deleteFile: (id: string) => request<void>(`/files/${id}`, { method: 'DELETE' }),
-  createTask: (tool: string, fileIds: string[], options: Record<string, string>) =>
+  createTask: (tool: string, fileIds: string[], options: TaskOptions) =>
     request<{ task: Task }>(`/tools/${tool}/tasks`, {
       method: 'POST',
       body: JSON.stringify({ fileIds, options }),
@@ -86,6 +98,19 @@ export const api = {
   task: (id: string) => request<{ task: Task }>(`/tasks/${id}`),
   deleteTask: (id: string) => request<void>(`/tasks/${id}`, { method: 'DELETE' }),
   downloadUrl: (id: string) => `${API_URL}/tasks/${id}/download`,
+  history: (query: { page?: number; limit?: number; tool?: string; status?: TaskStatus }) => {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) {
+      if (value !== undefined && value !== '') params.set(key, String(value));
+    }
+    const search = params.toString();
+    return request<HistoryPage>(`/history${search ? `?${search}` : ''}`);
+  },
+  deleteHistory: (id: string) => request<void>(`/history/${id}`, { method: 'DELETE' }),
+  updateAccount: (changes: { name?: string | null; themePreference?: ThemePreference }) =>
+    request<{ user: User }>('/account', { method: 'PATCH', body: JSON.stringify(changes) }),
+  deleteAccount: (confirmEmail: string) =>
+    request<void>('/account', { method: 'DELETE', body: JSON.stringify({ confirmEmail }) }),
 };
 
 /**

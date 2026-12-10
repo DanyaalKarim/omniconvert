@@ -15,6 +15,7 @@ const {
   createUser,
   verifyCredentials,
   userTasksLast24h,
+  updateUser,
   deleteUser,
 } = require('../services/userService');
 const { limitsFor } = require('../config/plans');
@@ -70,6 +71,12 @@ function createAuthController({ db, config }) {
     });
   }
 
+  async function updateAccount(req, res) {
+    const user = await updateUser(db, req.user.id, req.body);
+    if (!user) throw new HttpError(401, 'UNAUTHENTICATED', 'Please sign in again.');
+    sendSuccess(res, { user: toPublicUser(user) });
+  }
+
   async function deleteAccount(req, res) {
     if (req.body.confirmEmail !== req.user.email) {
       throw new HttpError(
@@ -85,7 +92,7 @@ function createAuthController({ db, config }) {
     res.status(204).end();
   }
 
-  return { register, login, logout, me, deleteAccount };
+  return { register, login, logout, me, updateAccount, deleteAccount };
 }
 
 module.exports = { createAuthController };

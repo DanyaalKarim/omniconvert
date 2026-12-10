@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Monitor, Moon, Sun } from 'lucide-react';
 import { useTheme, type ThemePreference } from './ThemeProvider';
+import { useSession } from './SessionProvider';
+import { api } from '@/lib/api';
 import { cn } from '@/lib/cn';
 
 const CHOICES: { value: ThemePreference; label: string; Icon: typeof Sun }[] = [
@@ -13,6 +15,7 @@ const CHOICES: { value: ThemePreference; label: string; Icon: typeof Sun }[] = [
 
 export function ThemeToggle() {
   const { preference, setPreference } = useTheme();
+  const { user } = useSession();
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const items = useRef<(HTMLButtonElement | null)[]>([]);
@@ -73,6 +76,8 @@ export function ThemeToggle() {
               onClick={() => {
                 setPreference(choice.value);
                 setOpen(false);
+                // Signed in: remember it on the account too, so other devices follow.
+                if (user) void api.updateAccount({ themePreference: choice.value }).catch(() => {});
               }}
               className={cn(
                 'flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm font-medium text-ink hover:bg-sunken focus-visible:bg-sunken',

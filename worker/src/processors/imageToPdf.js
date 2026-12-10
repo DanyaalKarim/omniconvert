@@ -31,6 +31,16 @@ sharp.cache(false);
 const ROTATION_FOR_ORIENTATION = Object.freeze({ 1: 0, 3: 180, 6: -90, 8: 90 });
 
 /**
+ * Adds the user's clockwise rotation (FR-T02-04) to the angle the image is drawn at.
+ * pdf-lib turns counter-clockwise, so a clockwise turn is subtracted; the result is one of
+ * 0, 90, 180 or -90. The image bytes are not touched, so nothing is re-compressed.
+ */
+function withUserRotation(angle, clockwise = 0) {
+  const turned = (((angle - clockwise) % 360) + 360) % 360;
+  return turned === 270 ? -90 : turned;
+}
+
+/**
  * Where to draw an image so it appears upright and fitted in `box`.
  * pdf-lib turns an image around its lower-left corner, so the corner moves with the angle.
  * @returns {{x:number, y:number, width:number, height:number, rotate:number}}
@@ -140,6 +150,7 @@ async function imageToPdf({ inputs, options = {}, workDir, onProgress, now = new
 
   for (const [index, input] of inputs.entries()) {
     const image = await prepare(input);
+    image.angle = withUserRotation(image.angle, options.rotations?.[index] ?? 0);
     const embedded =
       image.kind === 'jpg' ? await pdf.embedJpg(image.bytes) : await pdf.embedPng(image.bytes);
 
@@ -185,4 +196,4 @@ async function imageToPdf({ inputs, options = {}, workDir, onProgress, now = new
   };
 }
 
-module.exports = { imageToPdf, placement, pageFor, PAGE_SIZES, MARGINS };
+module.exports = { imageToPdf, placement, pageFor, withUserRotation, PAGE_SIZES, MARGINS };

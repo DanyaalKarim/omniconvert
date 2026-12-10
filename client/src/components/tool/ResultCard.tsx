@@ -4,25 +4,17 @@
  * a live countdown to automatic deletion, quality notes, and what to do next.
  */
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Check, Download, FileText, RotateCcw, Timer, Trash2 } from 'lucide-react';
 import type { Task, Tool } from '@/lib/types';
 import { api } from '@/lib/api';
 import { formatBytes, formatRemaining } from '@/lib/format';
+import { useNow } from '@/lib/useNow';
 import { ToolGlyph } from '@/lib/icons';
 import { Button, buttonClasses } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { cn } from '@/lib/cn';
-
-function useNow(intervalMs: number) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), intervalMs);
-    return () => clearInterval(timer);
-  }, [intervalMs]);
-  return now;
-}
 
 export function ResultCard({
   task,
@@ -42,7 +34,8 @@ export function ResultCard({
   const [confirming, setConfirming] = useState(false);
   const now = useNow(30000);
   const output = task.outputs[0];
-  const remaining = task.expiresAt ? new Date(task.expiresAt).getTime() - now : null;
+  const remaining =
+    task.expiresAt && now !== null ? new Date(task.expiresAt).getTime() - now : null;
   const expired = remaining !== null && remaining <= 0;
   const soon = remaining !== null && remaining < 10 * 60000;
 
