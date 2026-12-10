@@ -26,8 +26,11 @@ export async function createTestDatabase() {
     log: () => {},
   });
 
-  const pool = new pg.Pool({ connectionString: testDatabaseUrl, max: 4 });
-  pool.on('connect', (client) => client.query(`SET search_path TO ${schema}`));
+  const pool = new pg.Pool({
+    connectionString: testDatabaseUrl,
+    max: 4,
+    options: `-c search_path=${schema}`,
+  });
 
   return {
     pool,

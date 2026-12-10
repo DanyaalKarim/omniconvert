@@ -18,6 +18,8 @@
     "migrate:create": "node-pg-migrate create -m migrations --migration-file-language sql --migration-filename-format utc"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1188.0",
+    "@aws-sdk/lib-storage": "^3.1188.0",
     "bcrypt": "^6.0.0",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
@@ -26,7 +28,9 @@
     "express-rate-limit": "^8.7.5",
     "helmet": "^9.0.0",
     "jsonwebtoken": "^9.0.3",
+    "multer": "^2.5.0",
     "node-pg-migrate": "^9.0.1",
+    "pdf-lib": "^1.17.1",
     "pg": "^8.23.1",
     "pino": "^10.4.0",
     "pino-http": "^11.0.0",

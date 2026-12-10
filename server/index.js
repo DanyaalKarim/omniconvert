@@ -22,14 +22,19 @@ try {
 const logger = require('./src/utils/logger');
 const { createPool, testConnection } = require('./src/config/db');
 const { createApp } = require('./src/app');
+const { createStorage, isStorageConfigured } = require('./src/services/storageService');
+const { startExpiryScheduler } = require('./src/jobs/expiryScheduler');
 
 const pool = createPool(config.databaseUrl);
+const storage = isStorageConfigured(config.storage) ? createStorage(config.storage) : null;
 const app = createApp({
   config,
   db: pool,
+  storage,
   checks: {
     checkDatabase: () => testConnection(pool),
-    // checkStorage is added in Phase 3 (Cloudflare R2). Until then the health check reports "not_configured".
+    checkStorage: storage ? () => storage.check() : undefined,
+    // Without storage settings the health check reports "not_configured".
   },
 });
 
@@ -40,6 +45,9 @@ if (config.notYetConfigured.length > 0) {
   );
 }
 
+// Two-hour retention (FR-STO-03). Moves to the worker's BullMQ schedule in Phase 4.
+const retention = storage ? startExpiryScheduler({ db: pool, storage, logger }) : null;
+
 const server = app.listen(config.port, () => {
   logger.info(`OmniConvert API listening on http://localhost:${config.port} (${config.nodeEnv})`);
 });
@@ -49,6 +57,7 @@ function shutdown(signal) {
   if (shuttingDown) return;
   shuttingDown = true;
   logger.info(`${signal} received — shutting down`);
+  retention?.stop();
   server.close(async () => {
     await pool.end().catch(() => {});
     process.exit(0);
