@@ -1,64 +1,137 @@
 'use client';
 /** Options panel — OC-UXD-001 §5.11: options first, then the summary, primary action pinned last. */
-import type { ReactNode } from 'react';
-import type { ToolOption } from '@/lib/types';
+import { useState, type ReactNode } from 'react';
+import type { Tool, ToolOption } from '@/lib/types';
 import { OPTION_HELP, OPTION_VALUE_LABELS } from '@/lib/format';
+import { CONFIRM_SUFFIX, isShown, needsConfirmation } from '@/lib/options';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
+import { TextField } from '@/components/ui/TextField';
+
+const NO_OPTIONS: Record<string, string> = {
+  'merge-pdf':
+    'No settings needed — files are combined in the order shown. Drag tiles, or use the grip handle with the keyboard, to change the order.',
+  'rotate-pdf':
+    'Turn each file with the rotate buttons on its tile. Every page of that file turns by the same amount.',
+};
 
 export function OptionsPanel({
-  title,
-  options,
+  tool,
   values,
+  problems,
   onChange,
   summary,
   action,
   note,
 }: {
-  title: string;
-  options: ToolOption[];
+  tool: Tool;
   values: Record<string, string>;
+  /** Problems by field key (see lib/options); shown once the field has been left. */
+  problems: Record<string, string>;
   onChange: (key: string, value: string) => void;
   summary: string;
   action: ReactNode;
   note?: ReactNode;
 }) {
+  // Errors appear after a field is left, never while typing the first characters (§10.2).
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const visible = tool.options.filter((option) => isShown(option, values));
+  const errorFor = (key: string) => (touched[key] ? problems[key] : undefined);
+
+  function field(option: ToolOption) {
+    if (option.type === 'choice') {
+      return (
+        <div key={option.key}>
+          <SegmentedControl
+            label={option.label}
+            value={values[option.key] ?? option.default}
+            onChange={(value) => onChange(option.key, value)}
+            describedBy={OPTION_HELP[option.key] ? `help-${option.key}` : undefined}
+            options={option.values.map((value) => ({
+              value,
+              label: OPTION_VALUE_LABELS[value] ?? value,
+            }))}
+          />
+          {OPTION_HELP[option.key] && (
+            <p id={`help-${option.key}`} className="mt-2 type-caption text-ink-subtle">
+              {OPTION_HELP[option.key]}
+            </p>
+          )}
+        </div>
+      );
+    }
+
+    const leave = (key: string) => () => setTouched((current) => ({ ...current, [key]: true }));
+    if (option.type === 'text') {
+      return (
+        <div key={option.key} onBlur={leave(option.key)}>
+          <TextField
+            label={option.label}
+            type="text"
+            name={option.key}
+            autoComplete="off"
+            spellCheck={false}
+            placeholder={OPTION_HELP[`${option.key}.placeholder`]}
+            value={values[option.key] ?? ''}
+            onChange={(value) => onChange(option.key, value)}
+            hint={option.hint}
+            error={errorFor(option.key)}
+          />
+        </div>
+      );
+    }
+
+    const confirm = needsConfirmation(tool, option);
+    const confirmKey = option.key + CONFIRM_SUFFIX;
+    return (
+      <div key={option.key} className="space-y-4">
+        <div onBlur={leave(option.key)}>
+          <TextField
+            label={option.label}
+            type="password"
+            name={option.key}
+            autoComplete={confirm ? 'new-password' : 'off'}
+            optional={!option.required}
+            value={values[option.key] ?? ''}
+            onChange={(value) => onChange(option.key, value)}
+            hint={OPTION_HELP[`${tool.slug}.${option.key}`]}
+            error={errorFor(option.key)}
+          />
+        </div>
+        {confirm && (
+          <div onBlur={leave(confirmKey)}>
+            <TextField
+              label={`Confirm ${option.label.toLowerCase()}`}
+              type="password"
+              name={confirmKey}
+              autoComplete="new-password"
+              value={values[confirmKey] ?? ''}
+              onChange={(value) => onChange(confirmKey, value)}
+              error={errorFor(confirmKey)}
+            />
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <aside
-      aria-label={`${title} options`}
+      aria-label={`${tool.name} options`}
       className="flex flex-col rounded-xl bg-surface shadow-e2 ring-1 ring-line hairline-top lg:sticky lg:top-24 dark:bg-raised"
     >
       <div className="border-b border-line px-6 py-5">
-        <h2 className="type-h4 text-ink">{title}</h2>
+        <h2 className="type-h4 text-ink">{tool.name}</h2>
       </div>
-      <div className="space-y-6 px-6 py-6">
-        {options.length === 0 ? (
+      <form className="space-y-6 px-6 py-6" noValidate onSubmit={(event) => event.preventDefault()}>
+        {visible.length === 0 ? (
           <p className="text-sm text-ink-muted">
-            No settings needed — files are combined in the order shown. Drag tiles, or use the grip
-            handle with the keyboard, to change the order.
+            {NO_OPTIONS[tool.slug] ?? 'No settings needed — your files are ready to go.'}
           </p>
         ) : (
-          options.map((option) => (
-            <div key={option.key}>
-              <SegmentedControl
-                label={option.label}
-                value={values[option.key] ?? option.default}
-                onChange={(value) => onChange(option.key, value)}
-                describedBy={`help-${option.key}`}
-                options={option.values.map((value) => ({
-                  value,
-                  label: OPTION_VALUE_LABELS[value] ?? value,
-                }))}
-              />
-              {OPTION_HELP[option.key] && (
-                <p id={`help-${option.key}`} className="mt-2 type-caption text-ink-subtle">
-                  {OPTION_HELP[option.key]}
-                </p>
-              )}
-            </div>
-          ))
+          visible.map(field)
         )}
         {note}
-      </div>
+      </form>
       <div className="mt-auto space-y-3 border-t border-line bg-sunken/60 px-6 py-5 dark:bg-sunken/40">
         <p className="text-sm font-medium text-ink-muted tabular" aria-live="polite">
           {summary}

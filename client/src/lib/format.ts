@@ -51,6 +51,17 @@ export const OPTION_VALUE_LABELS: Record<string, string> = {
   none: 'None',
   small: 'Small',
   large: 'Large',
+  print: 'As printed',
+  'fit-sheet': 'Each sheet on one page',
+  ranges: 'Page ranges',
+  'every-page': 'Every page',
+  no: 'Separate PDFs',
+  yes: 'One PDF',
+  less: 'Less',
+  recommended: 'Recommended',
+  extreme: 'Extreme',
+  normal: 'Normal',
+  high: 'High',
 };
 
 export const OPTION_HELP: Record<string, string> = {
@@ -58,4 +69,15 @@ export const OPTION_HELP: Record<string, string> = {
     'The paper size of each page. "Fit to image" makes each page exactly the size of its image.',
   orientation: 'Portrait pages are taller than wide; landscape pages are wider than tall.',
   margin: 'White space around each image: small is 10 mm, large is 20 mm.',
+  layout:
+    '"As printed" keeps the print areas and page breaks set in the file. "Each sheet on one page" fits every sheet onto a single page.',
+  mode: 'Choose pages and ranges to keep, or make one PDF from every page.',
+  merge: 'Each range becomes its own PDF, or all the chosen pages go into one PDF.',
+  'ranges.placeholder': 'e.g. 1-3, 5, 8-',
+  level:
+    'Recommended keeps photos sharp on screen. Extreme makes the smallest file; Less keeps the most detail. Text always stays sharp.',
+  quality: 'Normal is 150 dpi, good for screens. High is 300 dpi, good for printing.',
+  'protect-pdf.password':
+    'At least 4 characters. Anyone opening the PDF will need it. We never store it.',
+  'unlock-pdf.password': 'Only needed if the PDF asks for a password to open.',
 };

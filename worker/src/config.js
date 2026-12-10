@@ -41,6 +41,9 @@ function loadWorkerConfig(env = process.env) {
     databaseUrl: env.DATABASE_URL,
     redisUrl: env.REDIS_URL,
     gotenbergUrl: env.GOTENBERG_URL || null,
+    // Opens the sealed passwords Protect / Unlock PDF jobs carry; must match the API's value.
+    taskSecretKey:
+      env.TASK_SECRET_KEY && env.TASK_SECRET_KEY.trim() !== '' ? env.TASK_SECRET_KEY : null,
     storage: Object.freeze({
       endpoint: env.STORAGE_ENDPOINT,
       bucket: env.STORAGE_BUCKET,
@@ -51,6 +54,7 @@ function loadWorkerConfig(env = process.env) {
     // How many tasks this worker runs at once on each queue (NFR-SCA-02/04).
     concurrency: Object.freeze({
       light: positiveInt('WORKER_LIGHT_CONCURRENCY', 2),
+      heavy: positiveInt('WORKER_HEAVY_CONCURRENCY', 1),
       office: positiveInt('WORKER_OFFICE_CONCURRENCY', 1),
     }),
   });

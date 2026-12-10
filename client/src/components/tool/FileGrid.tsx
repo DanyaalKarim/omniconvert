@@ -34,6 +34,19 @@ export interface WorkspaceFile {
   rotation?: number;
 }
 
+/** File-type badge colours (dark text on a light tint, 4.5:1 or better). */
+const SHEET = 'bg-[#e6f4ea] text-[#1d6b3f]';
+const SLIDES = 'bg-[#fdeee8] text-[#b23a1c]';
+const BADGE: Record<string, string> = {
+  pdf: 'bg-[#fdecec] text-[#c0262d]',
+  xlsx: SHEET,
+  xls: SHEET,
+  ods: SHEET,
+  pptx: SLIDES,
+  ppt: SLIDES,
+  odp: SLIDES,
+};
+
 function Thumbnail({ item }: { item: WorkspaceFile }) {
   if (item.previewUrl) {
     const rotation = item.rotation ?? 0;
@@ -55,7 +68,7 @@ function Thumbnail({ item }: { item: WorkspaceFile }) {
       />
     );
   }
-  const isPdf = item.file.name.toLowerCase().endsWith('.pdf');
+  const extension = (item.file.name.split('.').pop() ?? '').toLowerCase();
   return (
     <div className="flex size-full flex-col bg-white p-3 text-left">
       <div className="h-1.5 w-3/5 rounded-full bg-neutral-300" />
@@ -67,11 +80,11 @@ function Thumbnail({ item }: { item: WorkspaceFile }) {
       <span
         className={cn(
           'mt-auto inline-flex w-fit items-center gap-1 rounded-xs px-1.5 py-0.5 text-[10px] font-bold tracking-wide',
-          isPdf ? 'bg-[#fdecec] text-[#c0262d]' : 'bg-[#e9f4fd] text-[#1d6fb8]'
+          BADGE[extension] ?? 'bg-[#e9f4fd] text-[#1d6fb8]'
         )}
       >
         <FileText size={10} aria-hidden="true" />
-        {(item.file.name.split('.').pop() ?? '').toUpperCase()}
+        {extension.toUpperCase()}
       </span>
     </div>
   );
@@ -97,7 +110,7 @@ export function FileGrid({
   onRetry: (key: string) => void;
   onMove: (from: number, to: number) => void;
   addLabel: string;
-  /** Show rotate buttons on image tiles (Image to PDF). */
+  /** Show rotate buttons on each tile (Image to PDF, Rotate PDF). */
   rotatable?: boolean;
   onRotate?: (key: string, rotation: number) => void;
 }) {
@@ -204,7 +217,7 @@ export function FileGrid({
                     <span className="sr-only">Uploading, {Math.round(item.progress * 100)}%</span>
                   </div>
                 )}
-                {rotatable && item.previewUrl && item.status !== 'error' && (
+                {rotatable && item.status !== 'error' && (
                   <div className="absolute inset-x-0 bottom-2 flex justify-center gap-1.5 opacity-100 transition-opacity duration-150 sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100">
                     <button
                       type="button"

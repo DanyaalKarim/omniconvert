@@ -58,11 +58,21 @@ describe.skipIf(!testDatabaseUrl)('GET /api/v1/tools', () => {
     expect(res.body.tools).toHaveLength(32);
 
     const available = res.body.tools.filter((tool) => tool.status === 'available');
-    expect(available.map((tool) => tool.slug)).toEqual([
-      'merge-pdf',
-      'image-to-pdf',
-      'word-to-pdf',
-    ]);
+    expect(available.map((tool) => tool.slug).sort()).toEqual(
+      [
+        'merge-pdf',
+        'image-to-pdf',
+        'word-to-pdf',
+        'excel-to-pdf',
+        'powerpoint-to-pdf',
+        'split-pdf',
+        'compress-pdf',
+        'pdf-to-jpg',
+        'rotate-pdf',
+        'protect-pdf',
+        'unlock-pdf',
+      ].sort()
+    );
     expect(available.every((tool) => tool.canUse)).toBe(true);
 
     const word = res.body.tools.find((tool) => tool.slug === 'word-to-pdf');
@@ -77,18 +87,57 @@ describe.skipIf(!testDatabaseUrl)('GET /api/v1/tools', () => {
     const image = res.body.tools.find((tool) => tool.slug === 'image-to-pdf');
     expect(image.limits.maxFiles).toBe(30);
     expect(image.options).toEqual([
-      { key: 'pageSize', label: 'Page size', values: ['a4', 'letter', 'fit'], default: 'a4' },
+      {
+        key: 'pageSize',
+        type: 'choice',
+        label: 'Page size',
+        values: ['a4', 'letter', 'fit'],
+        default: 'a4',
+      },
       {
         key: 'orientation',
+        type: 'choice',
         label: 'Orientation',
         values: ['portrait', 'landscape'],
         default: 'portrait',
       },
-      { key: 'margin', label: 'Margin', values: ['none', 'small', 'large'], default: 'none' },
+      {
+        key: 'margin',
+        type: 'choice',
+        label: 'Margin',
+        values: ['none', 'small', 'large'],
+        default: 'none',
+      },
     ]);
 
     const split = res.body.tools.find((tool) => tool.slug === 'split-pdf');
-    expect(split).toMatchObject({
+    expect(split.limits.maxFiles).toBe(1);
+    expect(split.options.find((option) => option.key === 'ranges')).toMatchObject({
+      type: 'text',
+      required: false,
+      requiredWhen: { option: 'mode', value: 'ranges' },
+    });
+
+    const protect = res.body.tools.find((tool) => tool.slug === 'protect-pdf');
+    expect(protect.options).toEqual([
+      {
+        key: 'password',
+        type: 'secret',
+        label: 'Password',
+        minLength: 4,
+        maxLength: 128,
+        required: true,
+      },
+    ]);
+
+    const rotate = res.body.tools.find((tool) => tool.slug === 'rotate-pdf');
+    expect(rotate.requireChange).toMatchObject({ option: 'rotations' });
+
+    const excel = res.body.tools.find((tool) => tool.slug === 'excel-to-pdf');
+    expect(excel.accepts.map((type) => type.type)).toEqual(['xlsx', 'xls', 'ods']);
+
+    const toWord = res.body.tools.find((tool) => tool.slug === 'pdf-to-word');
+    expect(toWord).toMatchObject({
       status: 'coming_soon',
       canUse: false,
       limits: null,

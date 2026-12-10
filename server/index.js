@@ -24,15 +24,19 @@ const { createPool, testConnection } = require('./src/config/db');
 const { createApp } = require('./src/app');
 const { createStorage, isStorageConfigured } = require('./src/services/storageService');
 const { createTaskQueue } = require('./src/services/queueService');
+const { createRateLimitRedis } = require('./src/middleware/rateLimits');
 
 const pool = createPool(config.databaseUrl);
 const storage = isStorageConfigured(config.storage) ? createStorage(config.storage) : null;
 const queue = config.redisUrl ? createTaskQueue(config.redisUrl) : null;
+// Shared sign-in and upload limits across API instances (Phase 10); memory without Redis.
+const rateLimitRedis = config.redisUrl ? createRateLimitRedis(config.redisUrl) : null;
 const app = createApp({
   config,
   db: pool,
   storage,
   queue,
+  rateLimitRedis,
   checks: {
     checkDatabase: () => testConnection(pool),
     checkStorage: storage ? () => storage.check() : undefined,
@@ -59,6 +63,7 @@ function shutdown(signal) {
   logger.info(`${signal} received — shutting down`);
   server.close(async () => {
     await queue?.close().catch(() => {});
+    rateLimitRedis?.disconnect();
     await pool.end().catch(() => {});
     process.exit(0);
   });

@@ -9,12 +9,39 @@ export interface FileTypeInfo {
   extensions: string[];
 }
 
-export interface ToolOption {
+/** A choice between fixed values (shown as a segmented control). */
+export interface ChoiceOption {
+  type: 'choice';
   key: string;
   label: string;
   values: string[];
   default: string;
 }
+
+/** Free text checked against a pattern, e.g. page ranges "1-3, 5". */
+export interface TextOption {
+  type: 'text';
+  key: string;
+  label: string;
+  pattern: string;
+  maxLength: number;
+  hint?: string;
+  required: boolean;
+  /** Required (and shown) only while another option has this value. */
+  requiredWhen: { option: string; value: string } | null;
+}
+
+/** A password: sent once to start the task, never stored or shown again. */
+export interface SecretOption {
+  type: 'secret';
+  key: string;
+  label: string;
+  minLength: number;
+  maxLength: number;
+  required: boolean;
+}
+
+export type ToolOption = ChoiceOption | TextOption | SecretOption;
 
 /** An option with one value per input file, in file order (e.g. rotation per image). */
 export interface ToolFileOption {
@@ -45,6 +72,8 @@ export interface Tool {
   accepts: FileTypeInfo[];
   options: ToolOption[];
   fileOptions?: ToolFileOption[];
+  /** At least one file must have a non-default value for this per-file option. */
+  requireChange?: { option: string; message: string } | null;
   limits: ToolLimits | null;
 }
 

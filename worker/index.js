@@ -1,8 +1,9 @@
 /**
  * worker/index.js
  * OmniConvert worker tier (SRS CR-03, CR-12, NFR-SCA-02/04).
- *   - `light` queue: pdf-lib tools today, plus the retention jobs on a schedule
- *   - `office` queue: Word → PDF through Gotenberg (Phase 5A)
+ *   - `light` queue: quick qpdf / pdf-lib / sharp tools, plus the retention jobs on a schedule
+ *   - `heavy` queue: page rendering (PDF → JPG) and image recompression (Compress PDF)
+ *   - `office` queue: Word, Excel and PowerPoint → PDF through Gotenberg
  * Scale by running more copies of this process; each takes jobs independently.
  */
 
@@ -31,6 +32,7 @@ const {
   MAINTENANCE_JOBS,
   redisOptions,
 } = require('@omniconvert/server/src/config/queues');
+const { open: openSealed } = require('@omniconvert/server/src/utils/secretBox');
 const { processTask } = require('./src/engine');
 const { createProcessors } = require('./src/processors');
 const { MAINTENANCE_RUNNERS } = require('./src/maintenance');
@@ -48,7 +50,23 @@ async function handleJob(job) {
     logger.info({ job: job.name, ...result }, 'retention job finished');
     return result;
   }
-  return processTask({ db, storage, processors, taskId: job.data.taskId, logger });
+  // Protect / Unlock PDF: the password arrives sealed and is opened only here, in memory.
+  let secrets = {};
+  if (job.data.sealedSecrets) {
+    try {
+      secrets = openSealed(job.data.sealedSecrets, config.taskSecretKey ?? '');
+    } catch {
+      logger.error({ taskId: job.data.taskId }, '[worker] could not open task secrets');
+      await markTaskFailed(
+        db,
+        job.data.taskId,
+        'SECRETS_UNAVAILABLE',
+        'This task could not be processed. Please try again.'
+      );
+      return { status: 'failed', code: 'SECRETS_UNAVAILABLE' };
+    }
+  }
+  return processTask({ db, storage, processors, taskId: job.data.taskId, logger, secrets });
 }
 
 const workers = Object.entries(QUEUE_NAMES).map(([key, name]) => {

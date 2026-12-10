@@ -5,7 +5,16 @@
  */
 import Link from 'next/link';
 import { useState } from 'react';
-import { Check, Download, FileText, RotateCcw, Timer, Trash2 } from 'lucide-react';
+import {
+  Check,
+  Download,
+  FileArchive,
+  FileImage,
+  FileText,
+  RotateCcw,
+  Timer,
+  Trash2,
+} from 'lucide-react';
 import type { Task, Tool } from '@/lib/types';
 import { api } from '@/lib/api';
 import { formatBytes, formatRemaining } from '@/lib/format';
@@ -15,6 +24,41 @@ import { Button, buttonClasses } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { cn } from '@/lib/cn';
+
+/** What the download is, by type: label, icon and tile colours. */
+const KINDS = {
+  'application/zip': {
+    label: 'ZIP',
+    Icon: FileArchive,
+    tint: 'bg-[#fff4e0] text-[#8a5300] dark:bg-warning-bg dark:text-warning-fg',
+  },
+  'image/jpeg': {
+    label: 'JPG',
+    Icon: FileImage,
+    tint: 'bg-[#e9f4fd] text-[#1d6fb8] dark:bg-info-bg dark:text-info-fg',
+  },
+  'application/pdf': {
+    label: 'PDF',
+    Icon: FileText,
+    tint: 'bg-[#fdecec] text-[#c0262d] dark:bg-danger-bg dark:text-danger-fg',
+  },
+} as const;
+
+/** "4.2 MB → 1.1 MB, 74 % smaller" for Compress PDF (FR-T04-02). */
+function savingsLine(task: Task): { text: string; saved: boolean } | null {
+  if (task.tool !== 'compress-pdf' || task.outputs.length !== 1) return null;
+  const before = task.inputFiles.reduce((sum, file) => sum + file.sizeKb * 1024, 0);
+  const after = task.outputs[0].sizeBytes;
+  if (!before || !after) return null;
+  const percent = Math.round((1 - after / before) * 100);
+  if (percent < 1) {
+    return { text: 'This PDF was already well compressed, so it is unchanged.', saved: false };
+  }
+  return {
+    text: `${formatBytes(before)} → ${formatBytes(after)} · ${percent}% smaller`,
+    saved: true,
+  };
+}
 
 export function ResultCard({
   task,
@@ -34,6 +78,10 @@ export function ResultCard({
   const [confirming, setConfirming] = useState(false);
   const now = useNow(30000);
   const output = task.outputs[0];
+  const kind =
+    KINDS[(output?.mimeType ?? 'application/pdf') as keyof typeof KINDS] ??
+    KINDS['application/pdf'];
+  const savings = savingsLine(task);
   const remaining =
     task.expiresAt && now !== null ? new Date(task.expiresAt).getTime() - now : null;
   const expired = remaining !== null && remaining <= 0;
@@ -55,8 +103,8 @@ export function ResultCard({
 
         {output && (
           <div className="mx-auto mt-8 flex max-w-md items-center gap-4 rounded-lg bg-sunken p-4 text-left ring-1 ring-line">
-            <span className="grid size-12 shrink-0 place-items-center rounded-md bg-[#fdecec] text-[#c0262d] dark:bg-danger-bg dark:text-danger-fg">
-              <FileText aria-hidden="true" size={24} strokeWidth={1.75} />
+            <span className={cn('grid size-12 shrink-0 place-items-center rounded-md', kind.tint)}>
+              <kind.Icon aria-hidden="true" size={24} strokeWidth={1.75} />
             </span>
             <div className="min-w-0">
               <p className="truncate font-semibold text-ink" title={output.name}>
@@ -70,6 +118,17 @@ export function ResultCard({
               </p>
             </div>
           </div>
+        )}
+
+        {savings && (
+          <p
+            className={cn(
+              'mt-4 text-base tabular',
+              savings.saved ? 'font-semibold text-success-fg' : 'text-ink-muted'
+            )}
+          >
+            {savings.text}
+          </p>
         )}
 
         <div className="mt-8 flex flex-col items-center gap-3">
@@ -92,7 +151,7 @@ export function ResultCard({
               })}
             >
               <Download aria-hidden="true" />
-              Download PDF
+              Download {kind.label}
             </a>
           )}
           {!expired && (

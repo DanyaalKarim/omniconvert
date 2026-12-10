@@ -7,13 +7,24 @@
 
 const MB = 1024 * 1024;
 
+// Split works on one document at a time on every plan (its page ranges belong to one file).
+// Office conversions take one document at a time below Premium (T12–T14: "batch Premium").
+const OFFICE_SINGLE = Object.freeze({
+  'word-to-pdf': 1,
+  'excel-to-pdf': 1,
+  'powerpoint-to-pdf': 1,
+});
+
 const PLAN_LIMITS = Object.freeze({
   guest: Object.freeze({
     maxFileBytes: 25 * MB,
     maxTaskBytes: 80 * MB,
     maxFilesPerTask: 20,
-    // Word → PDF converts one document at a time below Premium (T12: "batch Premium").
-    maxFilesPerTaskByTool: Object.freeze({ 'image-to-pdf': 30, 'word-to-pdf': 1 }),
+    maxFilesPerTaskByTool: Object.freeze({
+      'image-to-pdf': 30,
+      'split-pdf': 1,
+      ...OFFICE_SINGLE,
+    }),
     tasksPer24h: 10,
     concurrentTasks: 1,
     processingTimeoutSeconds: 120,
@@ -23,7 +34,7 @@ const PLAN_LIMITS = Object.freeze({
     maxFileBytes: 50 * MB,
     maxTaskBytes: 200 * MB,
     maxFilesPerTask: 30,
-    maxFilesPerTaskByTool: Object.freeze({ 'word-to-pdf': 1 }),
+    maxFilesPerTaskByTool: Object.freeze({ 'split-pdf': 1, ...OFFICE_SINGLE }),
     tasksPer24h: 30,
     concurrentTasks: 2,
     processingTimeoutSeconds: 120,
@@ -33,7 +44,7 @@ const PLAN_LIMITS = Object.freeze({
     maxFileBytes: 500 * MB,
     maxTaskBytes: 2048 * MB,
     maxFilesPerTask: 200,
-    maxFilesPerTaskByTool: Object.freeze({}),
+    maxFilesPerTaskByTool: Object.freeze({ 'split-pdf': 1 }),
     tasksPer24h: 1000, // "unlimited", fair use
     concurrentTasks: 5,
     processingTimeoutSeconds: 600,
