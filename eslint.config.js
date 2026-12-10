@@ -30,7 +30,7 @@ module.exports = [
   },
   {
     files: ['**/*.test.js', '**/*.mjs'],
-    languageOptions: { sourceType: 'module' },
+    languageOptions: { sourceType: 'module', globals: { ...globals.node } },
   },
   prettier,
 ];

@@ -26,6 +26,7 @@ const { createApp } = require('./src/app');
 const pool = createPool(config.databaseUrl);
 const app = createApp({
   config,
+  db: pool,
   checks: {
     checkDatabase: () => testConnection(pool),
     // checkStorage is added in Phase 3 (Cloudflare R2). Until then the health check reports "not_configured".
