@@ -9,6 +9,7 @@ const { sendSuccess } = require('../utils/respond');
 const { ownerOf } = require('../services/fileService');
 const { hashIp } = require('../services/guestService');
 const { TASK_TOOLS } = require('../config/tools');
+const { CATALOGUE, planAllows } = require('../config/catalogue');
 const { historyQuerySchema } = require('../validators/taskValidators');
 const {
   createTask,
@@ -48,6 +49,19 @@ function createTaskController({ db, storage, queue, config }) {
   function requireTaskTool(req, _res, next) {
     if (!Object.hasOwn(TASK_TOOLS, req.params.slug)) {
       return next(new HttpError(400, 'TOOL_NOT_AVAILABLE', 'This tool is not available yet.'));
+    }
+    const entry = CATALOGUE.find((tool) => tool.slug === req.params.slug);
+    const tier = req.user ? req.user.plan : 'guest';
+    if (!planAllows(entry.minPlan, tier)) {
+      const signIn = entry.minPlan === 'free';
+      return next(
+        new HttpError(
+          signIn ? 401 : 403,
+          signIn ? 'AUTH_REQUIRED' : 'PREMIUM_REQUIRED',
+          signIn ? 'Please sign in to use this tool.' : 'This tool is part of Premium.',
+          { requiredPlan: entry.minPlan }
+        )
+      );
     }
     return next();
   }

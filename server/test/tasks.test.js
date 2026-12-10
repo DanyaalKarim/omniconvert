@@ -5,10 +5,13 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
 import { PDFDocument } from 'pdf-lib';
+import sharp from 'sharp';
 import { createApp } from '../src/app.js';
 import { purgeOldRecords, failStuckTasks } from '../src/services/expiryService.js';
 import { processTask } from '../../worker/src/engine.js';
-import { PROCESSORS } from '../../worker/src/processors/index.js';
+import { PROCESSORS, createProcessors } from '../../worker/src/processors/index.js';
+import { makeDocx } from '../../worker/test/fixtures/makeDocx.mjs';
+import { pdfWithFonts } from '../../worker/test/helpers.mjs';
 import { createTestDatabase, testDatabaseUrl } from './helpers/testDatabase.mjs';
 import { createMemoryStorage } from './helpers/memoryStorage.mjs';
 import { createFakeQueue } from './helpers/fakeQueue.mjs';
@@ -333,6 +336,121 @@ describe.skipIf(!testDatabaseUrl)('tasks and history API', () => {
       expect((await agent.delete(`/api/v1/history/${item.id}`)).status).toBe(204);
       for (const key of keys) expect(storage.objects.has(key)).toBe(false);
       expect((await agent.get('/api/v1/history')).body.total).toBe(2);
+    });
+  });
+
+  describe('Image to PDF and Word to PDF (T02, T12)', () => {
+    const DOCX_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    const startTool = (agent, tool, fileIds, options) =>
+      agent.post(`/api/v1/tools/${tool}/tasks`).send({ fileIds, options });
+    const downloadOf = (agent, taskId) =>
+      agent
+        .get(`/api/v1/tasks/${taskId}/download`)
+        .buffer(true)
+        .parse((response, done) => {
+          const chunks = [];
+          response.on('data', (chunk) => chunks.push(chunk));
+          response.on('end', () => done(null, Buffer.concat(chunks)));
+        });
+
+    let photo;
+
+    beforeAll(async () => {
+      photo = await sharp({
+        create: { width: 64, height: 48, channels: 3, background: { r: 10, g: 120, b: 200 } },
+      })
+        .png()
+        .toBuffer();
+      // All test guests share one IP; start this block with a fresh daily count.
+      await db().query('DELETE FROM usage_events WHERE guest_session_id IS NOT NULL');
+    });
+
+    it('converts an image with the chosen options, filling in defaults', async () => {
+      const agent = request.agent(app);
+      const id = await upload(agent, photo, 'photo.png', 'image-to-pdf');
+      const res = await startTool(agent, 'image-to-pdf', [id], { pageSize: 'letter' });
+      expect(res.status).toBe(202);
+      expect(res.body.task.options).toEqual({
+        pageSize: 'letter',
+        orientation: 'portrait',
+        margin: 'none',
+      });
+      expect(queue.jobs.at(-1)).toMatchObject({ queueKey: 'light', taskId: res.body.task.id });
+
+      await runWorker(res.body.task.id);
+      const download = await downloadOf(agent, res.body.task.id);
+      expect(download.status).toBe(200);
+      expect(download.headers['content-disposition']).toMatch(/^attachment; filename="photo\.pdf"/);
+      const pdf = await PDFDocument.load(download.body);
+      expect(pdf.getPage(0).getSize()).toEqual({ width: 612, height: 792 });
+      const { rows } = await db().query('SELECT engine FROM history WHERE id = $1', [
+        res.body.task.id,
+      ]);
+      expect(rows[0].engine).toBe('sharp+pdf-lib');
+    });
+
+    it('refuses unknown options and values outside the list', async () => {
+      const agent = request.agent(app);
+      const id = await upload(agent, photo, 'photo.png', 'image-to-pdf');
+      const badValue = await startTool(agent, 'image-to-pdf', [id], { pageSize: 'a3' });
+      expect(badValue.status).toBe(400);
+      expect(badValue.body.error.details).toEqual([
+        { field: 'options.pageSize', message: 'Choose one of: a4, letter, fit.' },
+      ]);
+      const unknown = await startTool(agent, 'image-to-pdf', [id], { dpi: 300 });
+      expect(unknown.body.error.details).toEqual([
+        { field: 'options.dpi', message: 'Unknown option.' },
+      ]);
+    });
+
+    it('converts one Word document at a time below Premium', async () => {
+      const agent = request.agent(app);
+      const docx = await makeDocx({ pages: 2 });
+      const a = await upload(agent, docx, 'Report.docx', 'word-to-pdf');
+      const b = await upload(agent, docx, 'Notes.docx', 'word-to-pdf');
+      const both = await startTool(agent, 'word-to-pdf', [a, b]);
+      expect(both.status).toBe(400);
+      expect(both.body.error).toMatchObject({
+        code: 'PLAN_LIMIT_EXCEEDED',
+        details: { limit: 'maxFilesPerTask', allowed: 1 },
+      });
+
+      const one = await startTool(agent, 'word-to-pdf', [a]);
+      expect(one.status).toBe(202);
+      expect(queue.jobs.at(-1)).toMatchObject({ queueKey: 'office', taskId: one.body.task.id });
+
+      // The worker converts through a stand-in Gotenberg that embeds LibreOffice's fonts.
+      const converted = await pdfWithFonts(2, ['Carlito', 'Caladea-Bold']);
+      const processors = createProcessors({
+        gotenbergUrl: 'http://gotenberg.test',
+        fetchImpl: async () => new Response(converted, { status: 200 }),
+      });
+      await processTask({ db: db(), storage, processors, taskId: one.body.task.id });
+
+      const task = (await agent.get(`/api/v1/tasks/${one.body.task.id}`)).body.task;
+      expect(task).toMatchObject({
+        status: 'success',
+        outputs: [{ name: 'Report.pdf', pageCount: 2 }],
+      });
+      expect(task.notes).toEqual([
+        {
+          code: 'FONTS_SUBSTITUTED',
+          message: 'Some fonts were substituted with ones that have the same size and spacing.',
+          fonts: [
+            { requested: 'Calibri', replacement: 'Carlito' },
+            { requested: 'Cambria', replacement: 'Caladea' },
+          ],
+        },
+      ]);
+      const { rows } = await db().query('SELECT engine, fidelity FROM history WHERE id = $1', [
+        one.body.task.id,
+      ]);
+      expect(rows[0].engine).toBe('gotenberg-libreoffice');
+      expect(rows[0].fidelity).toMatchObject({
+        gate: 'pass',
+        documents: [{ pages: { expected: 2, actual: 2, matches: true } }],
+      });
+      expect(DOCX_TYPE).toContain('wordprocessingml');
     });
   });
 

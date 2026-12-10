@@ -4,6 +4,7 @@
  * injected so the app can be tested against a throwaway database. Feature routers:
  *   Phase 2 → /api/v1/auth, /api/v1/account    Phase 3 → /api/v1/files
  *   Phase 4 → /api/v1/tools/:slug/tasks, /api/v1/tasks, /api/v1/history
+ *   Phase 5 → /api/v1/tools (catalogue)
  */
 
 const express = require('express');
@@ -18,6 +19,7 @@ const { createHealthRouter } = require('./routes/healthRoutes');
 const { createAuthRouter } = require('./routes/authRoutes');
 const { createFileRouter } = require('./routes/fileRoutes');
 const { createTaskRouter } = require('./routes/taskRoutes');
+const { createToolRouter } = require('./routes/toolRoutes');
 const { notFound, errorHandler } = require('./middleware/errorHandler');
 
 /**
@@ -61,6 +63,7 @@ function createApp({ config, db, storage, queue, checks = {}, rateLimits = {}, e
   if (db) {
     v1.use(createIdentify({ db, config }));
     const ensureGuestSession = createEnsureGuestSession({ db, config });
+    v1.use(createToolRouter());
     v1.use(createAuthRouter({ db, config, authLimiter: limiters.auth }));
     v1.use(createFileRouter({ db, storage, ensureGuestSession, uploadLimiter: limiters.uploads }));
     v1.use(

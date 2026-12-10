@@ -32,11 +32,12 @@ const {
   redisOptions,
 } = require('@omniconvert/server/src/config/queues');
 const { processTask } = require('./src/engine');
-const { PROCESSORS } = require('./src/processors');
+const { createProcessors } = require('./src/processors');
 const { MAINTENANCE_RUNNERS } = require('./src/maintenance');
 
 const db = createPool(config.databaseUrl);
 const storage = createStorage(config.storage);
+const processors = createProcessors({ gotenbergUrl: config.gotenbergUrl });
 const connection = new IORedis(config.redisUrl, redisOptions());
 connection.on('error', (err) => logger.error({ err: err.message }, '[worker] redis error'));
 
@@ -47,7 +48,7 @@ async function handleJob(job) {
     logger.info({ job: job.name, ...result }, 'retention job finished');
     return result;
   }
-  return processTask({ db, storage, processors: PROCESSORS, taskId: job.data.taskId, logger });
+  return processTask({ db, storage, processors, taskId: job.data.taskId, logger });
 }
 
 const workers = Object.entries(QUEUE_NAMES).map(([key, name]) => {
@@ -84,7 +85,24 @@ async function scheduleMaintenance() {
   await queue.close();
 }
 
-scheduleMaintenance()
+/** Word → PDF needs Gotenberg; say clearly at startup whether it can be reached. */
+async function checkOfficeEngine() {
+  if (!config.gotenbergUrl) {
+    logger.warn('GOTENBERG_URL is not set: Word → PDF tasks will fail until it is');
+    return;
+  }
+  try {
+    const response = await fetch(`${config.gotenbergUrl.replace(/\/+$/, '')}/health`, {
+      signal: AbortSignal.timeout(5000),
+    });
+    const body = await response.json();
+    logger.info({ status: body.status }, 'Gotenberg reachable');
+  } catch (err) {
+    logger.warn({ err: err.message }, 'Gotenberg not reachable: Word → PDF tasks will fail');
+  }
+}
+
+Promise.all([scheduleMaintenance(), checkOfficeEngine()])
   .then(() => logger.info({ queues: Object.values(QUEUE_NAMES) }, 'OmniConvert worker started'))
   .catch((err) => logger.error({ err: err.message }, '[worker] could not schedule retention jobs'));
 

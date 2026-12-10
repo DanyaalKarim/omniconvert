@@ -9,10 +9,7 @@ const path = require('path');
 const { PDFDocument } = require('pdf-lib');
 const { ProcessingError } = require('../errors');
 
-const pad = (n) => String(n).padStart(2, '0');
-const stamp = (date) =>
-  `${date.getUTCFullYear()}${pad(date.getUTCMonth() + 1)}${pad(date.getUTCDate())}-` +
-  `${pad(date.getUTCHours())}${pad(date.getUTCMinutes())}`;
+const { stamp } = require('../naming');
 
 async function mergePdf({ inputs, workDir, onProgress, now = new Date() }) {
   const merged = await PDFDocument.create();
@@ -43,14 +40,17 @@ async function mergePdf({ inputs, workDir, onProgress, now = new Date() }) {
   const outputPath = path.join(workDir, 'merged.pdf');
   await fs.writeFile(outputPath, await merged.save());
 
-  return [
-    {
-      path: outputPath,
-      name: `omniconvert-merged-${stamp(now)}.pdf`,
-      mimeType: 'application/pdf',
-      pageCount: merged.getPageCount(),
-    },
-  ];
+  return {
+    engine: 'pdf-lib',
+    outputs: [
+      {
+        path: outputPath,
+        name: `omniconvert-merged-${stamp(now)}.pdf`,
+        mimeType: 'application/pdf',
+        pageCount: merged.getPageCount(),
+      },
+    ],
+  };
 }
 
 module.exports = { mergePdf };

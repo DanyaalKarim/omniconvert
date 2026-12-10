@@ -1,0 +1,38 @@
+# OmniConvert local services (OC-SRS-001 v1.1 CR-11, CR-12).
+#   docker compose up -d gotenberg          → Office engine for Word → PDF on 127.0.0.1:3001
+#   docker compose --profile worker up -d   → also runs the worker in a Linux container
+# Gotenberg is reachable from this computer only; it is never exposed publicly.
+services:
+  gotenberg:
+    build:
+      context: ./docker/gotenberg
+    image: omniconvert/gotenberg:local
+    command:
+      - gotenberg
+      - --api-timeout=180s
+      - --api-disable-health-check-logging=true
+      - --libreoffice-auto-start=true
+      - --libreoffice-restart-after=10
+      - --log-level=warn
+    ports:
+      - '127.0.0.1:3001:3000'
+    mem_limit: 2g
+    restart: unless-stopped
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://localhost:3000/health']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  worker:
+    profiles: ['worker']
+    build:
+      context: .
+      dockerfile: worker/Dockerfile
+    env_file: server/.env
+    environment:
+      GOTENBERG_URL: http://gotenberg:3000
+    depends_on:
+      gotenberg:
+        condition: service_healthy
+    restart: unless-stopped

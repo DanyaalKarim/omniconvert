@@ -1,0 +1,117 @@
+/**
+ * Phase 5 — tool catalogue (SRS FR-SYS-06) and plan access for tools.
+ */
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import request from 'supertest';
+import { createApp } from '../src/app.js';
+import { CATALOGUE, planAllows } from '../src/config/catalogue.js';
+import { createTestDatabase, testDatabaseUrl } from './helpers/testDatabase.mjs';
+
+const config = {
+  nodeEnv: 'test',
+  isProduction: false,
+  trustProxy: 0,
+  clientUrl: 'http://localhost:5173',
+  jwtSecret: 'j'.repeat(48),
+  jwtSecretPrevious: null,
+  guestSessionSecret: 'g'.repeat(48),
+};
+
+describe('catalogue data', () => {
+  it('lists all 32 SRS tools once, in order T01…T32', () => {
+    expect(CATALOGUE).toHaveLength(32);
+    expect(CATALOGUE.map((tool) => tool.id)).toEqual(
+      Array.from({ length: 32 }, (_, i) => `T${String(i + 1).padStart(2, '0')}`)
+    );
+    expect(new Set(CATALOGUE.map((tool) => tool.slug)).size).toBe(32);
+  });
+
+  it('ranks plans guest < free < premium, and never offers Future tools', () => {
+    expect(planAllows('guest', 'guest')).toBe(true);
+    expect(planAllows('free', 'guest')).toBe(false);
+    expect(planAllows('free', 'premium')).toBe(true);
+    expect(planAllows('premium', 'free')).toBe(false);
+    expect(planAllows(null, 'premium')).toBe(false);
+  });
+});
+
+describe.skipIf(!testDatabaseUrl)('GET /api/v1/tools', () => {
+  let database;
+  let app;
+
+  beforeAll(async () => {
+    database = await createTestDatabase();
+    app = createApp({
+      config,
+      db: database.pool,
+      rateLimits: { authPerMinute: 10_000, uploadsPerMinute: 10_000, globalPerMinute: 10_000 },
+    });
+  }, 120000);
+  afterAll(() => database?.destroy());
+
+  it('returns the catalogue with what a guest can use today', async () => {
+    const res = await request(app).get('/api/v1/tools');
+    expect(res.status).toBe(200);
+    expect(res.headers['cache-control']).toBe('private, max-age=300');
+    expect(res.body).toMatchObject({ success: true, plan: 'guest' });
+    expect(res.body.categories.map((c) => c.key)).toContain('convert-to-pdf');
+    expect(res.body.tools).toHaveLength(32);
+
+    const available = res.body.tools.filter((tool) => tool.status === 'available');
+    expect(available.map((tool) => tool.slug)).toEqual([
+      'merge-pdf',
+      'image-to-pdf',
+      'word-to-pdf',
+    ]);
+    expect(available.every((tool) => tool.canUse)).toBe(true);
+
+    const word = res.body.tools.find((tool) => tool.slug === 'word-to-pdf');
+    expect(word).toMatchObject({
+      id: 'T12',
+      release: 'MVP',
+      minPlan: 'guest',
+      limits: { minFiles: 1, maxFiles: 1, maxFileBytes: 25 * 1024 * 1024 },
+    });
+    expect(word.accepts.map((type) => type.type)).toEqual(['docx', 'doc', 'odt', 'rtf']);
+
+    const image = res.body.tools.find((tool) => tool.slug === 'image-to-pdf');
+    expect(image.limits.maxFiles).toBe(30);
+    expect(image.options).toEqual([
+      { key: 'pageSize', label: 'Page size', values: ['a4', 'letter', 'fit'], default: 'a4' },
+      {
+        key: 'orientation',
+        label: 'Orientation',
+        values: ['portrait', 'landscape'],
+        default: 'portrait',
+      },
+      { key: 'margin', label: 'Margin', values: ['none', 'small', 'large'], default: 'none' },
+    ]);
+
+    const split = res.body.tools.find((tool) => tool.slug === 'split-pdf');
+    expect(split).toMatchObject({
+      status: 'coming_soon',
+      canUse: false,
+      limits: null,
+      accepts: [],
+    });
+    const sign = res.body.tools.find((tool) => tool.slug === 'sign-pdf');
+    expect(sign).toMatchObject({ release: 'Future', minPlan: null, canUse: false });
+  });
+
+  it('shows the limits of the caller’s own plan', async () => {
+    const agent = request.agent(app);
+    await agent
+      .post('/api/v1/auth/register')
+      .send({ email: `cat${Date.now()}@example.com`, password: 'violet-harbour-42' });
+    const res = await agent.get('/api/v1/tools/merge-pdf');
+    expect(res.status).toBe(200);
+    expect(res.body.plan).toBe('free');
+    expect(res.body.tool.limits).toMatchObject({ maxFiles: 30, maxFileBytes: 50 * 1024 * 1024 });
+  });
+
+  it('answers 404 for an unknown tool', async () => {
+    const res = await request(app).get('/api/v1/tools/make-coffee');
+    expect(res.status).toBe(404);
+    expect(res.body.error.code).toBe('TOOL_NOT_FOUND');
+  });
+});

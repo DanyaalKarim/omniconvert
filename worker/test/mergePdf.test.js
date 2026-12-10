@@ -25,13 +25,17 @@ describe('Merge PDF processor (FR-T01-01…04)', () => {
       await write('c.pdf', await makePdf([301, 302, 303])),
     ];
     const progress = [];
-    const [output] = await mergePdf({
+    const {
+      engine,
+      outputs: [output],
+    } = await mergePdf({
       inputs,
       workDir,
       onProgress: (p) => progress.push(p),
       now: new Date(Date.UTC(2026, 11, 10, 9, 5)),
     });
 
+    expect(engine).toBe('pdf-lib');
     expect(output).toMatchObject({
       name: 'omniconvert-merged-20261210-0905.pdf',
       mimeType: 'application/pdf',

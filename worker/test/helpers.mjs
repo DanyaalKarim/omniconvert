@@ -20,3 +20,15 @@ export async function pageWidths(buffer) {
   const pdf = await PDFDocument.load(buffer);
   return pdf.getPages().map((page) => Math.round(page.getWidth()));
 }
+
+/** A PDF with `pages` pages whose font dictionaries name `fonts` (as LibreOffice embeds them). */
+export async function pdfWithFonts(pages, fonts) {
+  const pdf = await PDFDocument.create();
+  for (let i = 0; i < pages; i += 1) pdf.addPage();
+  for (const name of fonts) {
+    pdf.context.register(
+      pdf.context.obj({ Type: 'Font', Subtype: 'TrueType', BaseFont: `ABCDEF+${name}` })
+    );
+  }
+  return Buffer.from(await pdf.save());
+}
