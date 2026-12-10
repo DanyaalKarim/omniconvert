@@ -50,23 +50,28 @@ omniconvert/
 
 ## Development Lifecycle
 
-Omniconvert follows a strict 12-phase plan defined in [ARCHITECTURE.md](ARCHITECTURE.md):
+Requirements are governed by **OC-SRS-001 v1.1** (the single source of truth; see the amendment note in [ARCHITECTURE.md](ARCHITECTURE.md)). The MVP is delivered in these phases of the Master Implementation Plan:
 
 | Phase | Deliverable | Status |
 |---|---|---|
-| 1 | Planning & requirements | ✅ Done |
-| 2 | Database design & setup (Neon) | ✅ Done |
-| 3 | Project structure & Git setup | 🔄 In progress |
-| 4 | Auth API | ⬜ |
-| 5 | Frontend scaffold | ⬜ |
-| 6 | Auth UI | ⬜ |
-| 7 | Merge PDF | ⬜ |
-| 8 | Image → PDF | ⬜ |
-| 9 | Tool pages UI | ⬜ |
-| 10 | History + Dashboard | ⬜ |
-| 11 | Hardening | ⬜ |
-| 12 | Testing, docs, deployment | ⬜ |
+| 0 | Repository, tooling & alignment fixes (`/api/v1/health`, env validation, logging, CI) | ✅ Done |
+| 1 | Database migrations (extended `history`, `files`, `guest_sessions`, `usage_events`) | ⬜ |
+| 2 | Auth & guest sessions API | ⬜ |
+| 3 | Cloudflare R2 storage & upload API | ⬜ |
+| 4 | Async task engine (Redis/BullMQ worker) & 2-hour retention | ⬜ |
+| 5 | Conversion framework + Merge PDF, Image → PDF | ⬜ |
+| 5A | Worker containers + Gotenberg + high-fidelity Word → PDF (CR-12) | ⬜ |
+| 6 | Frontend foundation & premium design system | ⬜ |
+| 7 | Frontend core flow (upload → workspace → processing → result) | ⬜ |
+| 8 | Accounts UI, dashboard & trust pages | ⬜ |
+| 9 | MVP hardening, QA & launch | ⬜ |
 
 ## Getting Started
 
-Nothing is runnable yet — dependencies and app scaffolding arrive in Phases 4–5. Until then this repository contains only the agreed structure and the blueprint.
+Requires Node.js 20+ (see `.nvmrc`).
+
+1. Install dependencies from the repository root: `npm install`
+2. Copy `server/.env.example` to `server/.env` and fill in the values (never commit `server/.env`).
+3. Start the API in development: `npm run dev`, then open `/api/v1/health` on the port set in `server/.env`.
+
+Other scripts (run from the root): `npm test`, `npm run lint`, `npm run format`.

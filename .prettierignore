@@ -1,0 +1,8 @@
+node_modules
+package-lock.json
+coverage
+dist
+docs
+client
+**/*.md
+server/uploads

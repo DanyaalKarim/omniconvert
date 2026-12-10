@@ -1,0 +1,14 @@
+{
+  "name": "@omniconvert/worker",
+  "version": "0.1.0",
+  "private": true,
+  "description": "OmniConvert worker tier (BullMQ consumers, conversion engines) — implemented from Phase 4",
+  "main": "index.js",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node index.js"
+  }
+}
