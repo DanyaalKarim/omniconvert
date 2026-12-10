@@ -1,7 +1,103 @@
 /**
  * worker/index.js
- * Placeholder for the OmniConvert worker tier.
- * Phase 4 adds the BullMQ consumers (queues: light, office) and the Gotenberg client (CR-12).
+ * OmniConvert worker tier (SRS CR-03, CR-12, NFR-SCA-02/04).
+ *   - `light` queue: pdf-lib tools today, plus the retention jobs on a schedule
+ *   - `office` queue: Word → PDF through Gotenberg (Phase 5A)
+ * Scale by running more copies of this process; each takes jobs independently.
  */
-console.error('[worker] Not implemented yet — the worker tier arrives in Phase 4.');
-process.exitCode = 1;
+
+const { loadWorkerConfig, ConfigurationError } = require('./src/config');
+
+let config;
+try {
+  config = loadWorkerConfig();
+} catch (err) {
+  if (err instanceof ConfigurationError) {
+    console.error(`[worker config] ${err.message}`);
+    process.exit(1);
+  }
+  throw err;
+}
+
+const IORedis = require('ioredis');
+const { Worker, Queue } = require('bullmq');
+const logger = require('@omniconvert/server/src/utils/logger');
+const { createPool } = require('@omniconvert/server/src/config/db');
+const { createStorage } = require('@omniconvert/server/src/services/storageService');
+const { markTaskFailed } = require('@omniconvert/server/src/services/taskService');
+const {
+  QUEUE_NAMES,
+  WORKER_TUNING,
+  MAINTENANCE_JOBS,
+  redisOptions,
+} = require('@omniconvert/server/src/config/queues');
+const { processTask } = require('./src/engine');
+const { PROCESSORS } = require('./src/processors');
+const { MAINTENANCE_RUNNERS } = require('./src/maintenance');
+
+const db = createPool(config.databaseUrl);
+const storage = createStorage(config.storage);
+const connection = new IORedis(config.redisUrl, redisOptions());
+connection.on('error', (err) => logger.error({ err: err.message }, '[worker] redis error'));
+
+async function handleJob(job) {
+  const runMaintenance = MAINTENANCE_RUNNERS[job.name];
+  if (runMaintenance) {
+    const result = await runMaintenance({ db, storage, logger });
+    logger.info({ job: job.name, ...result }, 'retention job finished');
+    return result;
+  }
+  return processTask({ db, storage, processors: PROCESSORS, taskId: job.data.taskId, logger });
+}
+
+const workers = Object.entries(QUEUE_NAMES).map(([key, name]) => {
+  const worker = new Worker(name, handleJob, {
+    connection,
+    concurrency: config.concurrency[key],
+    ...WORKER_TUNING,
+  });
+  // A job BullMQ gave up on (e.g. its worker crashed twice) still leaves a clear record.
+  worker.on('failed', (job, err) => {
+    if (!job?.data?.taskId) return;
+    markTaskFailed(
+      db,
+      job.data.taskId,
+      'WORKER_INTERRUPTED',
+      'Processing was interrupted. Please try again.'
+    ).catch(() => {});
+    logger.error({ taskId: job.data.taskId, err: err?.message }, '[worker] job failed');
+  });
+  worker.on('error', (err) => logger.error({ queue: key, err: err.message }, '[worker] error'));
+  return worker;
+});
+
+/** FR-STO-03: every 5 minutes and every hour, whichever worker is free runs them. */
+async function scheduleMaintenance() {
+  const queue = new Queue(QUEUE_NAMES.light, { connection });
+  for (const job of Object.values(MAINTENANCE_JOBS)) {
+    await queue.upsertJobScheduler(
+      job.name,
+      { every: job.everyMs },
+      { name: job.name, opts: { removeOnComplete: true, removeOnFail: 100 } }
+    );
+  }
+  await queue.close();
+}
+
+scheduleMaintenance()
+  .then(() => logger.info({ queues: Object.values(QUEUE_NAMES) }, 'OmniConvert worker started'))
+  .catch((err) => logger.error({ err: err.message }, '[worker] could not schedule retention jobs'));
+
+let shuttingDown = false;
+async function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  logger.info(`${signal} received — finishing current jobs`);
+  setTimeout(() => process.exit(0), 30000).unref();
+  await Promise.all(workers.map((worker) => worker.close()));
+  connection.disconnect();
+  await db.end().catch(() => {});
+  process.exit(0);
+}
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));

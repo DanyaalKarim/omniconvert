@@ -1,0 +1,59 @@
+/**
+ * worker/src/config.js
+ * Worker settings. In development the worker reads server/.env (one settings file for the
+ * whole project); hosted platforms inject real environment variables instead.
+ */
+
+const path = require('path');
+require('dotenv').config({
+  path: path.join(__dirname, '..', '..', 'server', '.env'),
+  quiet: true,
+});
+
+class ConfigurationError extends Error {}
+
+const REQUIRED = [
+  'DATABASE_URL',
+  'REDIS_URL',
+  'STORAGE_ENDPOINT',
+  'STORAGE_BUCKET',
+  'STORAGE_ACCESS_KEY_ID',
+  'STORAGE_SECRET_ACCESS_KEY',
+];
+
+function loadWorkerConfig(env = process.env) {
+  const missing = REQUIRED.filter((key) => !env[key] || env[key].trim() === '');
+  if (missing.length > 0) {
+    throw new ConfigurationError(
+      `Missing required environment variable(s): ${missing.join(', ')}.`
+    );
+  }
+  const positiveInt = (key, fallback) => {
+    const value = Number.parseInt(env[key] ?? String(fallback), 10);
+    if (!Number.isInteger(value) || value < 1) {
+      throw new ConfigurationError(`${key} must be a whole number of 1 or more.`);
+    }
+    return value;
+  };
+
+  return Object.freeze({
+    nodeEnv: env.NODE_ENV || 'development',
+    databaseUrl: env.DATABASE_URL,
+    redisUrl: env.REDIS_URL,
+    gotenbergUrl: env.GOTENBERG_URL || null,
+    storage: Object.freeze({
+      endpoint: env.STORAGE_ENDPOINT,
+      bucket: env.STORAGE_BUCKET,
+      accessKeyId: env.STORAGE_ACCESS_KEY_ID,
+      secretAccessKey: env.STORAGE_SECRET_ACCESS_KEY,
+      region: env.STORAGE_REGION || null,
+    }),
+    // How many tasks this worker runs at once on each queue (NFR-SCA-02/04).
+    concurrency: Object.freeze({
+      light: positiveInt('WORKER_LIGHT_CONCURRENCY', 2),
+      office: positiveInt('WORKER_OFFICE_CONCURRENCY', 1),
+    }),
+  });
+}
+
+module.exports = { loadWorkerConfig, ConfigurationError };

@@ -3,7 +3,7 @@
  * Express application factory. Dependencies (config, database pool, health checks) are
  * injected so the app can be tested against a throwaway database. Feature routers:
  *   Phase 2 → /api/v1/auth, /api/v1/account    Phase 3 → /api/v1/files
- *   Phase 4 → /api/v1/tasks, /api/v1/history
+ *   Phase 4 → /api/v1/tools/:slug/tasks, /api/v1/tasks, /api/v1/history
  */
 
 const express = require('express');
@@ -17,6 +17,7 @@ const { createIdentify, createEnsureGuestSession } = require('./middleware/authM
 const { createHealthRouter } = require('./routes/healthRoutes');
 const { createAuthRouter } = require('./routes/authRoutes');
 const { createFileRouter } = require('./routes/fileRoutes');
+const { createTaskRouter } = require('./routes/taskRoutes');
 const { notFound, errorHandler } = require('./middleware/errorHandler');
 
 /**
@@ -25,11 +26,13 @@ const { notFound, errorHandler } = require('./middleware/errorHandler');
  * @param {import('pg').Pool} [deps.db]  Database pool; feature routes are mounted only with one
  * @param {object} [deps.storage]   Object storage (src/services/storageService.js); uploads
  *                                  answer 503 STORAGE_NOT_CONFIGURED without it
+ * @param {object} [deps.queue]     Task queue (src/services/queueService.js); tasks answer 503
+ *                                  without it
  * @param {object} [deps.checks]    Health checks
  * @param {object} [deps.rateLimits] Overrides, e.g. { authPerMinute } (tests)
  * @param {(app: express.Express, helpers: object) => void} [deps.extendRoutes] Test hook
  */
-function createApp({ config, db, storage, checks = {}, rateLimits = {}, extendRoutes }) {
+function createApp({ config, db, storage, queue, checks = {}, rateLimits = {}, extendRoutes }) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', config.trustProxy ?? 0);
@@ -60,6 +63,16 @@ function createApp({ config, db, storage, checks = {}, rateLimits = {}, extendRo
     const ensureGuestSession = createEnsureGuestSession({ db, config });
     v1.use(createAuthRouter({ db, config, authLimiter: limiters.auth }));
     v1.use(createFileRouter({ db, storage, ensureGuestSession, uploadLimiter: limiters.uploads }));
+    v1.use(
+      createTaskRouter({
+        db,
+        storage,
+        queue,
+        config,
+        ensureGuestSession,
+        taskLimiter: limiters.uploads,
+      })
+    );
     extendRoutes?.(v1, { ensureGuestSession });
   }
 

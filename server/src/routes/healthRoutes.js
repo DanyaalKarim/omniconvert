@@ -1,7 +1,7 @@
 /**
  * server/src/routes/healthRoutes.js
  * GET /api/v1/health (SRS FR-SYS-01, CR-04).
- * 200 when the database is reachable and storage is not failing; otherwise 503.
+ * 200 when the database is reachable and storage and the queue are not failing; otherwise 503.
  * Dependency error details go to the log only, never to the response.
  */
 
@@ -18,15 +18,17 @@ async function runCheck(check, name, log) {
   }
 }
 
-function createHealthRouter({ checkDatabase, checkStorage } = {}) {
+function createHealthRouter({ checkDatabase, checkStorage, checkQueue } = {}) {
   const router = express.Router();
 
   router.get('/health', async (req, res) => {
-    const [database, storage] = await Promise.all([
+    const [database, storage, queue] = await Promise.all([
       runCheck(checkDatabase, 'database', req.log),
       runCheck(checkStorage, 'storage', req.log),
+      runCheck(checkQueue, 'queue', req.log),
     ]);
-    const healthy = database === 'connected' && storage !== 'unavailable';
+    const healthy =
+      database === 'connected' && storage !== 'unavailable' && queue !== 'unavailable';
 
     res.status(healthy ? 200 : 503).json({
       success: healthy,
@@ -35,6 +37,7 @@ function createHealthRouter({ checkDatabase, checkStorage } = {}) {
         : 'OmniConvert API is running, but a dependency is unavailable',
       database,
       storage,
+      queue,
     });
   });
 
