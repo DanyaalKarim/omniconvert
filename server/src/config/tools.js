@@ -29,4 +29,13 @@ const UPLOAD_TOOLS = Object.freeze({
   'word-to-pdf': { accepts: ['docx', 'doc', 'odt', 'rtf'] },
 });
 
-module.exports = { FILE_TYPES, UPLOAD_TOOLS };
+/**
+ * Tools that can run as tasks today: the worker has a processor for each (SRS NFR-SCA-04 queue
+ * classes: `light` for pdf-lib/sharp work, `office` for LibreOffice/Gotenberg).
+ * Image → PDF arrives in Phase 5 and Word → PDF in Phase 5A.
+ */
+const TASK_TOOLS = Object.freeze({
+  'merge-pdf': { queue: 'light', minFiles: 2, tooFewHint: 'Add at least 2 PDFs.' },
+});
+
+module.exports = { FILE_TYPES, UPLOAD_TOOLS, TASK_TOOLS };

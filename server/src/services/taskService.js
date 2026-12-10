@@ -1,0 +1,306 @@
+/**
+ * server/src/services/taskService.js
+ * Tasks — one run of a tool (SRS FR-CORE-18/24/29, FR-PLN-01/02, FR-HIS-01…04, NFR-SEC-13).
+ * Every query is scoped to the caller (a user or a guest session); someone else's task ID
+ * behaves exactly like an ID that does not exist.
+ */
+
+const { HttpError } = require('../utils/httpError');
+const { withTransaction } = require('../utils/transaction');
+const { limitsFor } = require('../config/plans');
+const { TASK_TOOLS, UPLOAD_TOOLS, FILE_TYPES } = require('../config/tools');
+
+const TASK_RETENTION = "interval '2 hours'";
+const historyOwnerColumn = (owner) =>
+  owner.column === 'owner_user_id' ? 'user_id' : 'guest_session_id';
+
+const notFound = () => new HttpError(404, 'TASK_NOT_FOUND', 'Task not found.');
+
+/** FR-PLN-02: names the limit, the current and allowed values and, where known, the reset time. */
+const planLimit = (status, message, limit, current, allowed, resetsAt = null) =>
+  new HttpError(status, 'PLAN_LIMIT_EXCEEDED', message, { limit, current, allowed, resetsAt });
+
+async function checkDailyAndConcurrentLimits(client, { owner, tier, ipHash }) {
+  const limits = limitsFor(tier);
+  const column = historyOwnerColumn(owner);
+
+  const usage = await client.query(
+    owner.column === 'owner_user_id'
+      ? `SELECT count(*)::int AS used, min(created_at) AS oldest FROM usage_events
+         WHERE user_id = $1 AND created_at > now() - interval '24 hours'`
+      : // Guests: per session and per IP hash, whichever is higher (FR-GST-03).
+        `SELECT greatest(
+           (SELECT count(*) FROM usage_events WHERE guest_session_id = $1
+              AND created_at > now() - interval '24 hours'),
+           (SELECT count(*) FROM usage_events u JOIN guest_sessions g ON g.id = u.guest_session_id
+              WHERE g.ip_hash = $2 AND u.created_at > now() - interval '24 hours'))::int AS used,
+         (SELECT min(u.created_at) FROM usage_events u JOIN guest_sessions g
+            ON g.id = u.guest_session_id
+          WHERE (u.guest_session_id = $1 OR g.ip_hash = $2)
+            AND u.created_at > now() - interval '24 hours') AS oldest`,
+    owner.column === 'owner_user_id' ? [owner.id] : [owner.id, ipHash]
+  );
+  const { used, oldest } = usage.rows[0];
+  if (used >= limits.tasksPer24h) {
+    const resetsAt = oldest ? new Date(new Date(oldest).getTime() + 24 * 3600 * 1000) : null;
+    throw planLimit(
+      429,
+      `You have used all ${limits.tasksPer24h} tasks for today. More become available as the day rolls over.`,
+      'tasksPer24h',
+      used,
+      limits.tasksPer24h,
+      resetsAt
+    );
+  }
+
+  const running = await client.query(
+    `SELECT count(*)::int AS n FROM history
+     WHERE ${column} = $1 AND status IN ('queued', 'processing')`,
+    [owner.id]
+  );
+  if (running.rows[0].n >= limits.concurrentTasks) {
+    throw planLimit(
+      429,
+      'Please wait for your current task to finish before starting another.',
+      'concurrentTasks',
+      running.rows[0].n,
+      limits.concurrentTasks
+    );
+  }
+}
+
+/**
+ * Validates the files for the tool and plan, records the task (status `queued`), attaches the
+ * files and counts the usage — all in one transaction. The caller enqueues it afterwards.
+ */
+async function createTask({ db, owner, tier, ipHash, tool, fileIds, options }) {
+  const toolConfig = TASK_TOOLS[tool];
+  const limits = limitsFor(tier);
+  const acceptedMime = new Set(UPLOAD_TOOLS[tool].accepts.map((key) => FILE_TYPES[key].mimeType));
+  const maxFiles = limits.maxFilesPerTaskByTool[tool] ?? limits.maxFilesPerTask;
+
+  if (new Set(fileIds).size !== fileIds.length) {
+    throw new HttpError(400, 'VALIDATION_ERROR', 'Each file can be used only once in a task.', [
+      { field: 'fileIds', message: 'Duplicate file IDs.' },
+    ]);
+  }
+  if (fileIds.length < toolConfig.minFiles) {
+    throw new HttpError(400, 'TOO_FEW_FILES', toolConfig.tooFewHint, {
+      min: toolConfig.minFiles,
+      given: fileIds.length,
+    });
+  }
+  if (fileIds.length > maxFiles) {
+    throw planLimit(
+      400,
+      `You can use up to ${maxFiles} files per task on your plan.`,
+      'maxFilesPerTask',
+      fileIds.length,
+      maxFiles
+    );
+  }
+
+  return withTransaction(db, async (client) => {
+    const { rows } = await client.query(
+      `SELECT id, original_name, mime_type, size_bytes, page_count, task_id,
+              expires_at <= now() AS expired
+       FROM files
+       WHERE id = ANY($1::uuid[]) AND ${owner.column} = $2
+         AND role = 'input' AND deleted_at IS NULL
+       FOR UPDATE`,
+      [fileIds, owner.id]
+    );
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    const missing = fileIds.filter((id) => !byId.has(id));
+    if (missing.length > 0) {
+      throw new HttpError(
+        404,
+        'FILE_NOT_FOUND',
+        'Some files are no longer available. Please upload them again.',
+        missing.map((fileId) => ({ fileId, reason: 'Not found or already deleted.' }))
+      );
+    }
+
+    const ordered = fileIds.map((id) => byId.get(id));
+    const problems = [];
+    for (const file of ordered) {
+      if (file.expired)
+        problems.push({ file: file.original_name, reason: 'This file has expired.' });
+      else if (file.task_id) {
+        problems.push({
+          file: file.original_name,
+          reason: 'This file was already used in a task.',
+        });
+      } else if (!acceptedMime.has(file.mime_type)) {
+        problems.push({ file: file.original_name, reason: 'This tool cannot use this file type.' });
+      }
+    }
+    if (problems.length > 0) {
+      throw new HttpError(
+        400,
+        'FILES_NOT_USABLE',
+        'Some files cannot be used for this task.',
+        problems
+      );
+    }
+
+    const totalBytes = ordered.reduce((sum, file) => sum + Number(file.size_bytes), 0);
+    if (totalBytes > limits.maxTaskBytes) {
+      const allowedMb = Math.round(limits.maxTaskBytes / (1024 * 1024));
+      throw planLimit(
+        400,
+        `Files in one task can total up to ${allowedMb} MB on your plan.`,
+        'maxTaskBytes',
+        totalBytes,
+        limits.maxTaskBytes
+      );
+    }
+
+    await checkDailyAndConcurrentLimits(client, { owner, tier, ipHash });
+
+    const inputFiles = ordered.map((file) => ({
+      id: file.id,
+      name: file.original_name,
+      size_kb: Math.ceil(Number(file.size_bytes) / 1024),
+      pages: file.page_count,
+    }));
+    const column = historyOwnerColumn(owner);
+    const task = await client.query(
+      `INSERT INTO history (${column}, tool, status, options, input_files)
+       VALUES ($1, $2, 'queued', $3, $4) RETURNING *`,
+      [owner.id, tool, JSON.stringify(options), JSON.stringify(inputFiles)]
+    );
+    await client.query('UPDATE files SET task_id = $1 WHERE id = ANY($2::uuid[])', [
+      task.rows[0].id,
+      fileIds,
+    ]);
+    const usage = await client.query(
+      `INSERT INTO usage_events (${column}, tool, bytes_in) VALUES ($1, $2, $3) RETURNING id`,
+      [owner.id, tool, totalBytes]
+    );
+    return { task: task.rows[0], usageEventId: usage.rows[0].id };
+  });
+}
+
+/**
+ * Undoes a task that could not be queued: the files become usable again and the attempt does
+ * not count against the daily limit.
+ */
+async function abandonTask(db, { task, usageEventId }) {
+  await withTransaction(db, async (client) => {
+    await client.query('UPDATE files SET task_id = NULL WHERE task_id = $1', [task.id]);
+    await client.query('DELETE FROM usage_events WHERE id = $1', [usageEventId]);
+    await client.query('DELETE FROM history WHERE id = $1', [task.id]);
+  });
+}
+
+async function markTaskFailed(db, taskId, code, message) {
+  await db.query(
+    `UPDATE history SET status = 'failed', error_code = $2, error_message = $3,
+            finished_at = now(), expires_at = now() + ${TASK_RETENTION}
+     WHERE id = $1 AND status IN ('queued', 'processing')`,
+    [taskId, code, message]
+  );
+}
+
+async function findOwnedTask(db, owner, taskId) {
+  const { rows } = await db.query(
+    `SELECT * FROM history WHERE id = $1 AND ${historyOwnerColumn(owner)} = $2`,
+    [taskId, owner.id]
+  );
+  return rows[0] || null;
+}
+
+async function liveOutputs(db, taskId) {
+  const { rows } = await db.query(
+    `SELECT id, object_key, original_name, mime_type, size_bytes, page_count, expires_at
+     FROM files
+     WHERE task_id = $1 AND role = 'output' AND deleted_at IS NULL AND expires_at > now()
+     ORDER BY created_at`,
+    [taskId]
+  );
+  return rows;
+}
+
+const STAGES = { queued: 'queued', processing: 'processing' };
+
+/** The task as the client sees it (FR-CORE-19/25/28). */
+function toPublicTask(task, outputs = []) {
+  return {
+    id: task.id,
+    tool: task.tool,
+    status: task.status,
+    stage: STAGES[task.status] ?? 'finished',
+    progress: task.progress,
+    inputFiles: task.input_files.map(({ name, size_kb: sizeKb, pages }) => ({
+      name,
+      sizeKb,
+      pages,
+    })),
+    outputs: outputs.map((file) => ({
+      id: file.id,
+      name: file.original_name,
+      mimeType: file.mime_type,
+      sizeBytes: Number(file.size_bytes),
+      pageCount: file.page_count,
+    })),
+    error: task.error_code ? { code: task.error_code, message: task.error_message } : null,
+    createdAt: task.created_at,
+    startedAt: task.started_at,
+    finishedAt: task.finished_at,
+    expiresAt: task.expires_at,
+  };
+}
+
+/**
+ * FR-CORE-29 "Delete now": removes every stored file of the task immediately. A task that has
+ * not started is cancelled; a running one must finish first.
+ */
+async function deleteTaskFiles({ db, storage, task }) {
+  const { rows } = await db.query(
+    'SELECT id, object_key FROM files WHERE task_id = $1 AND deleted_at IS NULL',
+    [task.id]
+  );
+  for (const file of rows) await storage.deleteObject(file.object_key);
+  if (rows.length > 0) {
+    await db.query('UPDATE files SET deleted_at = now() WHERE id = ANY($1::uuid[])', [
+      rows.map((file) => file.id),
+    ]);
+  }
+}
+
+async function listHistory(db, userId, { page, limit, tool, status }) {
+  const filters = ['user_id = $1'];
+  const values = [userId];
+  if (tool) {
+    values.push(tool);
+    filters.push(`tool = $${values.length}`);
+  }
+  if (status) {
+    values.push(status);
+    filters.push(`status = $${values.length}`);
+  }
+  const where = filters.join(' AND ');
+  const total = (await db.query(`SELECT count(*)::int AS n FROM history WHERE ${where}`, values))
+    .rows[0].n;
+  values.push(limit, (page - 1) * limit);
+  const { rows } = await db.query(
+    `SELECT * FROM history WHERE ${where}
+     ORDER BY created_at DESC LIMIT $${values.length - 1} OFFSET $${values.length}`,
+    values
+  );
+  return { rows, total };
+}
+
+module.exports = {
+  createTask,
+  abandonTask,
+  markTaskFailed,
+  findOwnedTask,
+  liveOutputs,
+  toPublicTask,
+  deleteTaskFiles,
+  listHistory,
+  notFound,
+  TASK_RETENTION,
+};

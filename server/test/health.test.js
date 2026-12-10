@@ -15,6 +15,7 @@ describe('GET /api/v1/health (FR-SYS-01)', () => {
       message: 'OmniConvert API is running',
       database: 'connected',
       storage: 'not_configured',
+      queue: 'not_configured',
     });
     expect(res.headers['x-request-id']).toBeTruthy();
   });

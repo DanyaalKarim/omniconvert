@@ -2,13 +2,27 @@
   "name": "@omniconvert/worker",
   "version": "0.1.0",
   "private": true,
-  "description": "OmniConvert worker tier (BullMQ consumers, conversion engines) — implemented from Phase 4",
+  "description": "OmniConvert worker tier: BullMQ consumers, conversion engines and retention jobs",
   "main": "index.js",
   "type": "commonjs",
   "engines": {
     "node": ">=20"
   },
   "scripts": {
-    "start": "node index.js"
+    "start": "node index.js",
+    "dev": "nodemon index.js",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@omniconvert/server": "0.1.0",
+    "bullmq": "^6.7.13",
+    "dotenv": "^18.0.10",
+    "ioredis": "^6.1.1",
+    "pdf-lib": "^1.17.1"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.14",
+    "vitest": "^5.1.2"
   }
 }

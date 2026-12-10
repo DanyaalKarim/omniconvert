@@ -58,7 +58,7 @@ Requirements are governed by **OC-SRS-001 v1.1** (the single source of truth; se
 | 1 | Database migrations (extended `history`, `files`, `guest_sessions`, `usage_events`) | ✅ Done |
 | 2 | Auth & guest sessions API | ✅ Done |
 | 3 | Object storage (Backblaze B2, S3 API), upload API & 2-hour retention | ✅ Done |
-| 4 | Async task engine (Redis/BullMQ worker) & 2-hour retention | ⬜ |
+| 4 | Async task engine (Redis/BullMQ worker) & 2-hour retention | ✅ Done |
 | 5 | Conversion framework + Merge PDF, Image → PDF | ⬜ |
 | 5A | Worker containers + Gotenberg + high-fidelity Word → PDF (CR-12) | ⬜ |
 | 6 | Frontend foundation & premium design system | ⬜ |
@@ -74,5 +74,6 @@ Requires Node.js 20+ (see `.nvmrc`).
 2. Copy `server/.env.example` to `server/.env` and fill in the values (never commit `server/.env`).
 3. Create or update the database tables: `npm run migrate:up -w server`
 4. Start the API in development: `npm run dev`, then open `/api/v1/health` on the port set in `server/.env`.
+5. In a second terminal, start the worker that processes tasks: `npm run dev:worker`. It reads the same `server/.env`.
 
 Other scripts (run from the root): `npm test`, `npm run lint`, `npm run format`. New migrations: `npm run migrate:create -w server -- <name>` (SQL files in `server/migrations`).
