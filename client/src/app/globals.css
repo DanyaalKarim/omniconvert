@@ -1,0 +1,440 @@
+/*
+ * OmniConvert design system — OC-UXD-001 §4 (visual language), §8.2 (motion), §13 (tokens).
+ * Components use theme ROLE tokens (bg-canvas, text-ink, border-line …), never raw hex, so the
+ * light and dark themes switch without component changes (§13 hand-off rule 1).
+ */
+@import 'tailwindcss';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ---------- Brand palette, type, radius, elevation, motion (fixed values) ---------- */
+@theme {
+  /* §4.1.1 Omni Indigo */
+  --color-primary-50: #f1f0ff;
+  --color-primary-100: #e3e0ff;
+  --color-primary-200: #c8c2ff;
+  --color-primary-300: #a79cff;
+  --color-primary-400: #8571fa;
+  --color-primary-500: #6a4ff0;
+  --color-primary-600: #5737db;
+  --color-primary-700: #4527b5;
+  --color-primary-800: #36208c;
+  --color-primary-900: #261866;
+  --color-primary-950: #160d3d;
+
+  /* §4.1.2 Champagne Gold — Premium only */
+  --color-gold-100: #fbf3dc;
+  --color-gold-300: #f3dfa2;
+  --color-gold-400: #e8c66e;
+  --color-gold-500: #d4a845;
+  --color-gold-600: #b08a2e;
+  --color-gold-700: #8a6a1f;
+
+  /* §4.1.3 Graphite neutrals */
+  --color-neutral-0: #ffffff;
+  --color-neutral-25: #fbfbfd;
+  --color-neutral-50: #f6f7fa;
+  --color-neutral-100: #eef0f5;
+  --color-neutral-200: #dfe2ea;
+  --color-neutral-300: #c5cad6;
+  --color-neutral-400: #9aa1b2;
+  --color-neutral-500: #6e768a;
+  --color-neutral-600: #535a6c;
+  --color-neutral-700: #3b4152;
+  --color-neutral-800: #262b38;
+  --color-neutral-900: #161a24;
+  --color-neutral-950: #0b0e16;
+
+  /* §4.2.1 Typefaces (variables set by next/font in layout.tsx) */
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-jakarta), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, monospace;
+
+  /* §4.3.3 Radius */
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+
+  /* §4.4 Elevation (light; dark adds hairlines via role tokens) */
+  --shadow-e1: 0 1px 2px rgb(22 26 36 / 0.06), 0 1px 3px rgb(22 26 36 / 0.08);
+  --shadow-e2: 0 4px 8px -2px rgb(38 24 102 / 0.08), 0 2px 4px -2px rgb(22 26 36 / 0.06);
+  --shadow-e3: 0 12px 24px -4px rgb(38 24 102 / 0.12), 0 4px 8px -4px rgb(22 26 36 / 0.08);
+  --shadow-e4: 0 24px 48px -12px rgb(38 24 102 / 0.22);
+
+  /* §8.2 Motion */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-emphasized: cubic-bezier(0.3, 0, 0, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+
+  --animate-drift: drift 8s var(--ease-standard) infinite;
+  --animate-breathe: breathe 1.6s ease-in-out infinite;
+  --animate-sheen: sheen 1.6s linear infinite;
+  --animate-shimmer: shimmer 1.2s linear infinite;
+  --animate-rise: rise 480ms var(--ease-emphasized) both;
+  --animate-toast: rise 220ms var(--ease-emphasized) both;
+  --animate-indeterminate: indeterminate 1.4s var(--ease-standard) infinite;
+
+  @keyframes drift {
+    0%,
+    100% {
+      transform: translateY(0) rotate(var(--tilt, 0deg));
+    }
+    50% {
+      transform: translateY(-10px) rotate(var(--tilt, 0deg));
+    }
+  }
+  @keyframes breathe {
+    0%,
+    100% {
+      border-color: var(--color-primary-300);
+      box-shadow: 0 0 0 0 rgb(106 79 240 / 0.18);
+    }
+    50% {
+      border-color: var(--color-primary-500);
+      box-shadow: 0 0 0 8px rgb(106 79 240 / 0.08);
+    }
+  }
+  @keyframes sheen {
+    from {
+      background-position: -200% 0;
+    }
+    to {
+      background-position: 200% 0;
+    }
+  }
+  @keyframes shimmer {
+    from {
+      background-position: -400px 0;
+    }
+    to {
+      background-position: 400px 0;
+    }
+  }
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  @keyframes indeterminate {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(250%);
+    }
+  }
+}
+
+/* ---------- Theme roles (§4.1.5) — what components reference ---------- */
+@theme inline {
+  --color-canvas: var(--bg-canvas);
+  --color-surface: var(--bg-surface);
+  --color-raised: var(--bg-raised);
+  --color-sunken: var(--bg-sunken);
+  --color-glass: var(--bg-glass);
+  --color-line: var(--border-subtle);
+  --color-line-strong: var(--border-strong);
+  --color-ink: var(--text-primary);
+  --color-ink-muted: var(--text-secondary);
+  --color-ink-subtle: var(--text-tertiary);
+  --color-action: var(--action-primary);
+  --color-action-hover: var(--action-primary-hover);
+  --color-action-press: var(--action-primary-press);
+  --color-link: var(--link);
+  --color-success-fg: var(--success-fg);
+  --color-success-fill: #12b07a;
+  --color-success-bg: var(--success-bg);
+  --color-warning-fg: var(--warning-fg);
+  --color-warning-fill: #f5a524;
+  --color-warning-bg: var(--warning-bg);
+  --color-danger-fg: var(--danger-fg);
+  --color-danger-fill: #e5484d;
+  --color-danger-bg: var(--danger-bg);
+  --color-danger-solid: #c0262d;
+  --color-info-fg: var(--info-fg);
+  --color-info-bg: var(--info-bg);
+}
+
+:root {
+  color-scheme: light;
+  --bg-canvas: #fbfbfd;
+  --bg-surface: #ffffff;
+  --bg-raised: #ffffff;
+  --bg-sunken: #f6f7fa;
+  --bg-glass: rgb(255 255 255 / 0.72);
+  --border-subtle: #dfe2ea;
+  --border-strong: #c5cad6;
+  --text-primary: #161a24;
+  --text-secondary: #535a6c;
+  --text-tertiary: #6e768a;
+  --action-primary: #5737db;
+  --action-primary-hover: #4527b5;
+  --action-primary-press: #36208c;
+  --link: #5737db;
+  --focus: #5737db;
+  --focus-offset: #ffffff;
+  --hairline: transparent;
+  --success-fg: #0b7a53;
+  --success-bg: #e8f8f1;
+  --warning-fg: #9a5b00;
+  --warning-bg: #fff6e5;
+  --danger-fg: #c0262d;
+  --danger-bg: #fdecec;
+  --info-fg: #5737db;
+  --info-bg: #f1f0ff;
+  --aurora-strength: 0.24;
+  --aurora-strength-2: 0.16;
+  /* §4.5 category tints: tile background / glyph */
+  --cat-organize-bg: #eef0ff;
+  --cat-organize-fg: #5737db;
+  --cat-optimize-bg: #e8f8f1;
+  --cat-optimize-fg: #0b7a53;
+  --cat-convert-to-pdf-bg: #fff4e8;
+  --cat-convert-to-pdf-fg: #b4560f;
+  --cat-convert-from-pdf-bg: #e9f4fd;
+  --cat-convert-from-pdf-fg: #1d6fb8;
+  --cat-edit-bg: #f7eefc;
+  --cat-edit-fg: #8b3fb8;
+  --cat-security-bg: #eef2f6;
+  --cat-security-fg: #2f4a6b;
+  --cat-intelligence-bg: #fdf0f6;
+  --cat-intelligence-fg: #b4336f;
+  --cat-workflows-bg: #fbf3dc;
+  --cat-workflows-fg: #8a6a1f;
+}
+
+/* §4.7 Dark mode — designed, not inverted */
+.dark {
+  color-scheme: dark;
+  --bg-canvas: #0b0e16;
+  --bg-surface: #121624;
+  --bg-raised: #1a1f30;
+  --bg-sunken: #080a11;
+  --bg-glass: rgb(18 22 36 / 0.72);
+  --border-subtle: #262b3d;
+  --border-strong: #3b4152;
+  --text-primary: #f3f4f8;
+  --text-secondary: #a6adbf;
+  --text-tertiary: #8a91a5;
+  --action-primary: #6a4ff0;
+  --action-primary-hover: #8571fa;
+  --action-primary-press: #5737db;
+  --link: #8571fa;
+  --focus: #a79cff;
+  --focus-offset: #0b0e16;
+  --hairline: rgb(255 255 255 / 0.06);
+  --success-fg: #4ade9e;
+  --success-bg: #0e2a20;
+  --warning-fg: #fbc765;
+  --warning-bg: #2e2209;
+  --danger-fg: #ff8a8e;
+  --danger-bg: #33151a;
+  --info-fg: #a79cff;
+  --info-bg: #1c1740;
+  --aurora-strength: 0.32;
+  --aurora-strength-2: 0.22;
+  --cat-organize-bg: color-mix(in srgb, #5737db 14%, #121624);
+  --cat-organize-fg: #a79cff;
+  --cat-optimize-bg: color-mix(in srgb, #0b7a53 18%, #121624);
+  --cat-optimize-fg: #4ade9e;
+  --cat-convert-to-pdf-bg: color-mix(in srgb, #b4560f 18%, #121624);
+  --cat-convert-to-pdf-fg: #f5b76a;
+  --cat-convert-from-pdf-bg: color-mix(in srgb, #1d6fb8 18%, #121624);
+  --cat-convert-from-pdf-fg: #7db8f0;
+  --cat-edit-bg: color-mix(in srgb, #8b3fb8 18%, #121624);
+  --cat-edit-fg: #cfa0ee;
+  --cat-security-bg: color-mix(in srgb, #2f4a6b 30%, #121624);
+  --cat-security-fg: #9fb4cf;
+  --cat-intelligence-bg: color-mix(in srgb, #b4336f 18%, #121624);
+  --cat-intelligence-fg: #f39cc4;
+  --cat-workflows-bg: color-mix(in srgb, #8a6a1f 22%, #121624);
+  --cat-workflows-fg: #e8c66e;
+}
+
+/* ---------- Type scale (§4.2.2, mobile first; desktop from 768 px) ---------- */
+@utility type-display-xl {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 2.5rem;
+  line-height: 3rem;
+  letter-spacing: -0.025em;
+  @media (width >= 48rem) {
+    font-size: 3.75rem;
+    line-height: 4.25rem;
+  }
+}
+@utility type-display {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 2.125rem;
+  line-height: 2.625rem;
+  letter-spacing: -0.02em;
+  @media (width >= 48rem) {
+    font-size: 3rem;
+    line-height: 3.5rem;
+  }
+}
+@utility type-h1 {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 1.75rem;
+  line-height: 2.25rem;
+  letter-spacing: -0.015em;
+  @media (width >= 48rem) {
+    font-size: 2.25rem;
+    line-height: 2.75rem;
+  }
+}
+@utility type-h2 {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 1.5rem;
+  line-height: 2rem;
+  letter-spacing: -0.01em;
+  @media (width >= 48rem) {
+    font-size: 1.875rem;
+    line-height: 2.375rem;
+  }
+}
+@utility type-h3 {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 1.25rem;
+  line-height: 1.75rem;
+  @media (width >= 48rem) {
+    font-size: 1.5rem;
+    line-height: 2rem;
+  }
+}
+@utility type-h4 {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 1.125rem;
+  line-height: 1.625rem;
+  @media (width >= 48rem) {
+    font-size: 1.25rem;
+    line-height: 1.75rem;
+  }
+}
+@utility type-body-lg {
+  font-size: 1.0625rem;
+  line-height: 1.625rem;
+  @media (width >= 48rem) {
+    font-size: 1.125rem;
+    line-height: 1.75rem;
+  }
+}
+@utility type-label {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-weight: 600;
+  letter-spacing: 0.005em;
+}
+@utility type-caption {
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+@utility type-overline {
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* ---------- Signature surfaces (§4.1.6) ---------- */
+@utility aurora {
+  background-color: var(--bg-canvas);
+  background-image:
+    radial-gradient(
+      60rem 36rem at 0% -10%,
+      rgb(106 79 240 / var(--aurora-strength)),
+      transparent 60%
+    ),
+    radial-gradient(
+      48rem 30rem at 100% -5%,
+      rgb(139 92 246 / var(--aurora-strength-2)),
+      transparent 60%
+    );
+}
+@utility grain {
+  position: relative;
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0.02;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+}
+@utility indigo-sheen {
+  background-image: linear-gradient(135deg, #6a4ff0 0%, #5737db 55%, #4527b5 100%);
+}
+@utility champagne {
+  background-image: linear-gradient(135deg, #e8c66e 0%, #d4a845 55%, #b08a2e 100%);
+}
+@utility glass {
+  background-color: var(--bg-glass);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  @media (prefers-reduced-transparency: reduce) {
+    background-color: var(--bg-surface);
+    backdrop-filter: none;
+  }
+}
+@utility hairline-top {
+  box-shadow: inset 0 1px 0 var(--hairline);
+}
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Base ---------- */
+@layer base {
+  html {
+    scroll-padding-top: 88px; /* focus never hidden under the sticky header (WCAG 2.4.11) */
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    background: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-feature-settings: 'cv11';
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    transition:
+      background-color 220ms var(--ease-standard),
+      color 220ms var(--ease-standard);
+  }
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 2px var(--focus-offset);
+  }
+  ::selection {
+    background: var(--color-primary-200);
+    color: var(--color-neutral-900);
+  }
+}
+
+/* §8.1 rule 4 — reduced motion: no movement, short fades only */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+}

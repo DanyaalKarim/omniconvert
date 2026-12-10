@@ -3,6 +3,7 @@ package-lock.json
 coverage
 dist
 docs
-client
+client/.next
+client/next-env.d.ts
 **/*.md
 server/uploads

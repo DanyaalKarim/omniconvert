@@ -1,12 +1,12 @@
 # Omniconvert
 
-A professional full-stack PDF conversion platform (an I Love PDF clone) built with React, Node.js, Express, and PostgreSQL.
+A professional full-stack PDF conversion platform (an I Love PDF clone) built with Next.js, Node.js, Express, and PostgreSQL.
 
 ## Tech Stack
 
 | Layer | Technology |
 |---|---|
-| Frontend | React.js (Vite) + Tailwind CSS + React Router + Axios |
+| Frontend | Next.js 16 (App Router) + Tailwind CSS 4 + Lucide icons (CR-14: replaces React + Vite) |
 | Backend | Node.js + Express.js |
 | Database | PostgreSQL (Neon.tech) |
 | Auth | JWT + bcrypt |
@@ -22,17 +22,11 @@ A professional full-stack PDF conversion platform (an I Love PDF clone) built wi
 
 ```
 omniconvert/
-├── client/            # React (Vite) frontend — scaffolded in Phase 5
-│   └── src/
-│       ├── assets/        # Static resources (images, fonts, icons)
-│       ├── components/    # Reusable UI components
-│       ├── context/       # React context providers (auth state, toasts)
-│       ├── hooks/         # Custom React hooks
-│       ├── layouts/       # Page shells (navbar + content wrappers)
-│       ├── pages/         # Route-level page components
-│       ├── routes/        # Route definitions and guards
-│       ├── services/      # Axios API client modules
-│       └── utils/         # Pure helper functions (formatters, validators)
+├── client/            # Next.js web app (Phase 6)
+│   ├── src/app/           # Routes: landing, /tools/[slug], /login, /register
+│   ├── src/components/    # ui/ (design system), layout/, home/, tool/, auth/
+│   ├── src/lib/           # API client, catalogue loader, validation, formatting
+│   └── test/              # Vitest + Testing Library + axe
 ├── server/            # Express backend — scaffolded in Phase 3/4
 │   ├── src/
 │   │   ├── config/        # Env loading, DB connection (db.js)
@@ -61,8 +55,8 @@ Requirements are governed by **OC-SRS-001 v1.1** (the single source of truth; se
 | 4 | Async task engine (Redis/BullMQ worker) & 2-hour retention | ✅ Done |
 | 5 | Conversion framework + Merge PDF, Image → PDF | ✅ Done |
 | 5A | Worker containers + Gotenberg + high-fidelity Word → PDF (CR-12) | 🟡 Built; live Gotenberg check pending |
-| 6 | Frontend foundation & premium design system | ⬜ |
-| 7 | Frontend core flow (upload → workspace → processing → result) | ⬜ |
+| 6 | Frontend foundation & premium design system (Next.js, CR-14) | ✅ Done |
+| 7 | Frontend core flow (upload → workspace → processing → result) | 🟡 Built with Phase 6; polish pending |
 | 8 | Accounts UI, dashboard & trust pages | ⬜ |
 | 9 | MVP hardening, QA & launch | ⬜ |
 
@@ -75,6 +69,7 @@ Requires Node.js 20+ (see `.nvmrc`).
 3. Create or update the database tables: `npm run migrate:up -w server`
 4. Start the API in development: `npm run dev`, then open `/api/v1/health` on the port set in `server/.env`.
 5. In a second terminal, start the worker that processes tasks: `npm run dev:worker`. It reads the same `server/.env`.
-6. For Word → PDF, start the Office engine with Docker Desktop running: `docker compose up -d gotenberg`, and set `GOTENBERG_URL=http://localhost:3001` in `server/.env`. It listens on this computer only.
+6. In a third terminal, start the website: `npm run dev:client`, then open http://localhost:3000. `CLIENT_URL` in `server/.env` must be `http://localhost:3000`; see `client/.env.example` to point the site at another API.
+7. For Word → PDF, start the Office engine with Docker Desktop running: `docker compose up -d gotenberg`, and set `GOTENBERG_URL=http://localhost:3001` in `server/.env`. It listens on this computer only.
 
-Other scripts (run from the root): `npm test`, `npm run lint`, `npm run format`. New migrations: `npm run migrate:create -w server -- <name>` (SQL files in `server/migrations`).
+Other scripts (run from the root): `npm test`, `npm run lint`, `npm run typecheck`, `npm run format`, `npm run build:client`. New migrations: `npm run migrate:create -w server -- <name>` (SQL files in `server/migrations`).
