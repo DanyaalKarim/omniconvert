@@ -22,7 +22,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "npm run test --workspaces --if-present",
-    "prepare": "husky",
+    "prepare": "node -e \"import('husky').then((m) => { const r = m.default(); if (r) console.log(r); }).catch((e) => { if (e.code !== 'ERR_MODULE_NOT_FOUND') throw e; })\"",
     "typecheck": "npm run typecheck -w client"
   },
   "lint-staged": {

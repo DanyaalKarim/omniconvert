@@ -175,6 +175,13 @@ describe.skipIf(!testDatabaseUrl)('tasks and history API', () => {
       const other = request.agent(app);
       const mine = [await upload(agent, pdf1), await upload(agent, pdf2)];
       const theirs = await upload(other, pdf1);
+      // A different visitor (another network): their file must stay theirs. Twin sessions from
+      // one browser's simultaneous first uploads are tested in the race block below.
+      await db().query(
+        `UPDATE guest_sessions SET ip_hash = 'another-network'
+         WHERE id = (SELECT owner_guest_session_id FROM files WHERE id = $1)`,
+        [theirs]
+      );
 
       const foreign = await startMerge(agent, [mine[0], theirs]);
       expect(foreign.status).toBe(404);
@@ -283,6 +290,71 @@ describe.skipIf(!testDatabaseUrl)('tasks and history API', () => {
     expect((await agent.delete(`/api/v1/tasks/${task.id}`)).status).toBe(204);
     expect((await agent.get(`/api/v1/tasks/${task.id}`)).body.task.status).toBe('cancelled');
     expect(queue.jobs.some((job) => job.taskId === task.id)).toBe(false);
+  });
+
+  describe('simultaneous first uploads (guest-session race, Phase 9)', () => {
+    const guestCookie = (res) =>
+      (res.headers['set-cookie'] ?? []).find((cookie) => cookie.startsWith('oc_guest='));
+    /** Two uploads from a browser with no cookie yet, sent at the same moment. */
+    async function racedUploads() {
+      const [first, second] = await Promise.all([
+        request(app).post('/api/v1/files').field('tool', 'merge-pdf').attach('file', pdf1, 'a.pdf'),
+        request(app).post('/api/v1/files').field('tool', 'merge-pdf').attach('file', pdf2, 'b.pdf'),
+      ]);
+      expect(first.status).toBe(201);
+      expect(second.status).toBe(201);
+      const kept = guestCookie(second).split(';')[0]; // the browser keeps the last cookie
+      const sessions = await db().query(
+        'SELECT owner_guest_session_id AS id FROM files WHERE id = ANY($1::uuid[]) ORDER BY id',
+        [[first.body.file.id, second.body.file.id]]
+      );
+      expect(new Set(sessions.rows.map((row) => row.id)).size).toBe(2); // the race happened
+      const twin = (
+        await db().query('SELECT owner_guest_session_id AS id FROM files WHERE id = $1', [
+          first.body.file.id,
+        ])
+      ).rows[0].id;
+      return { ids: [first.body.file.id, second.body.file.id], kept, twin };
+    }
+    const startWith = (cookie, fileIds) =>
+      request(app)
+        .post('/api/v1/tools/merge-pdf/tasks')
+        .set('Cookie', cookie)
+        .send({ fileIds, options: {} });
+
+    beforeAll(() => db().query('DELETE FROM usage_events WHERE guest_session_id IS NOT NULL'));
+
+    it('lets the browser use both files: the twin session’s file moves over', async () => {
+      const { ids, kept } = await racedUploads();
+      const res = await startWith(kept, ids);
+      expect(res.status).toBe(202);
+      expect(res.body.task.inputFiles.map((file) => file.name)).toEqual(['a.pdf', 'b.pdf']);
+    });
+
+    it('does not adopt from a twin that already ran a task', async () => {
+      const { ids, kept, twin } = await racedUploads();
+      await db().query(`INSERT INTO history (guest_session_id, tool) VALUES ($1, 'merge-pdf')`, [
+        twin,
+      ]);
+      const res = await startWith(kept, ids);
+      expect(res.status).toBe(404);
+      expect(res.body.error.code).toBe('FILE_NOT_FOUND');
+    });
+
+    it('does not adopt from another network or a session started much earlier', async () => {
+      const other = await racedUploads();
+      await db().query(`UPDATE guest_sessions SET ip_hash = 'someone-else' WHERE id = $1`, [
+        other.twin,
+      ]);
+      expect((await startWith(other.kept, other.ids)).status).toBe(404);
+
+      const old = await racedUploads();
+      await db().query(
+        `UPDATE guest_sessions SET created_at = now() - interval '2 minutes' WHERE id = $1`,
+        [old.twin]
+      );
+      expect((await startWith(old.kept, old.ids)).status).toBe(404);
+    });
   });
 
   describe('history (FR-HIS-01…04)', () => {

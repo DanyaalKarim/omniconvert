@@ -9,6 +9,7 @@ const { HttpError } = require('../utils/httpError');
 const { withTransaction } = require('../utils/transaction');
 const { limitsFor } = require('../config/plans');
 const { TASK_TOOLS, UPLOAD_TOOLS, FILE_TYPES } = require('../config/tools');
+const { adoptTwinSessionFiles } = require('./guestService');
 
 const TASK_RETENTION = "interval '2 hours'";
 const historyOwnerColumn = (owner) =>
@@ -148,6 +149,10 @@ async function createTask({ db, owner, tier, ipHash, tool, fileIds, options }) {
   }
 
   return withTransaction(db, async (client) => {
+    // A guest's simultaneous first uploads may sit in a twin session (see guestService).
+    if (owner.column === 'owner_guest_session_id') {
+      await adoptTwinSessionFiles(client, owner.id, fileIds);
+    }
     const { rows } = await client.query(
       `SELECT id, original_name, mime_type, size_bytes, page_count, task_id,
               expires_at <= now() AS expired

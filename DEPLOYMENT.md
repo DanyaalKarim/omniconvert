@@ -1,0 +1,211 @@
+# OmniConvert — Production Deployment Guide
+
+Document: OC-DEP-001 · Phase 9 (MVP hardening and launch) · Implements OC-SRS-001 v1.1 §2.4, §5, Appendix D
+
+This guide puts OmniConvert online with:
+
+| Part                       | Where                                   | What it runs                                    |
+| -------------------------- | --------------------------------------- | ----------------------------------------------- |
+| Website (`client/`)        | **Vercel**                              | Next.js site                                    |
+| API (`server/`)            | **Render** web service                  | Express API, runs migrations on start           |
+| Worker (`worker/`)         | **Render** background worker (Docker)   | Conversions and the 2-hour clean-up jobs        |
+| Office engine (Gotenberg)  | **Render** private service (Docker)     | LibreOffice for Word → PDF, never public        |
+| Database                   | Neon (PostgreSQL)                       | Already set up                                  |
+| Queue                      | Upstash Redis                           | Already set up                                  |
+| File storage               | Backblaze B2 (S3-compatible)            | Already set up                                  |
+
+Railway works too; see [Alternative: Railway](#alternative-railway) at the end.
+
+---
+
+## 1. Before you start
+
+### 1.1 You need your own domain
+
+The website and the API **must share one domain**, for example:
+
+- Website: `https://omniconvert.app` (Vercel)
+- API: `https://api.omniconvert.app` (Render)
+
+Sign-in and guest sessions use secure cookies set to `SameSite=Lax`. Browsers send those cookies
+only between addresses of the same site. `vercel.app` and `onrender.com` are separate public
+domains, so a site on `*.vercel.app` talking to an API on `*.onrender.com` **cannot sign anyone
+in**, and guests lose their files between requests. Buy a domain first (any registrar works).
+
+### 1.2 Accounts and plans
+
+| Service        | Plan                                                                                    |
+| -------------- | --------------------------------------------------------------------------------------- |
+| Vercel         | Pro for a commercial site (Hobby is for non-commercial use only)                         |
+| Render         | API: Starter · Worker: Starter · Gotenberg: Standard (2 GB, LibreOffice needs it)       |
+| Neon           | Free tier is enough at launch                                                            |
+| Upstash        | Free tier at launch; watch the monthly command count                                     |
+| Backblaze B2   | Pay as you go                                                                            |
+
+Check each provider's current prices before you commit.
+
+### 1.3 Security tasks to finish first
+
+- [ ] **New Backblaze key.** The current key was pasted into a chat. Create a new application key
+      limited to the `omniconvert-files` bucket only, then delete the old one.
+- [ ] **Bucket encryption.** In Backblaze → Buckets → `omniconvert-files` → Encryption, turn on
+      **SSE-B2** default encryption. The site promises that files are stored encrypted.
+- [ ] **Bucket lifecycle rule** (safety net, SRS FR-STO-03): Lifecycle Settings → custom rule,
+      empty file path, "Days till hide" 1, "Days till delete" 1.
+- [ ] **Separate production database.** Create a new Neon branch or project for production, so
+      testing never touches real users. Use its connection string with `sslmode=verify-full`.
+- [ ] **New production secrets.** Never reuse the values in your local `server/.env`. Render
+      generates `JWT_SECRET` and `GUEST_SESSION_SECRET` for you (see `render.yaml`).
+- [ ] **Security contact.** Add a real reporting address to the "Found a problem?" section of
+      `client/src/app/security/page.tsx` (it currently says one will be published).
+
+---
+
+## 2. Deploy the API, worker and Gotenberg on Render
+
+The repository contains `render.yaml`, a Render **Blueprint** that creates all three services.
+
+1. Push `main` to GitHub (already done if the Phase 9 pull request is merged).
+2. In Render: **New → Blueprint**, connect GitHub, choose `DanyaalKarim/omniconvert`.
+3. Render lists the three services and asks for every value marked `sync: false`:
+
+   | Variable                    | API | Worker | Value                                                         |
+   | --------------------------- | :-: | :----: | ------------------------------------------------------------- |
+   | `CLIENT_URL`                |  ✓  |        | `https://omniconvert.app` (your website, https, no `/` at end) |
+   | `DATABASE_URL`              |  ✓  |   ✓    | Production Neon URL, pooled host, `sslmode=verify-full`       |
+   | `REDIS_URL`                 |  ✓  |   ✓    | Upstash URL starting with `rediss://`                         |
+   | `STORAGE_ENDPOINT`          |  ✓  |   ✓    | `https://s3.us-east-005.backblazeb2.com`                      |
+   | `STORAGE_BUCKET`            |  ✓  |   ✓    | `omniconvert-files`                                           |
+   | `STORAGE_ACCESS_KEY_ID`     |  ✓  |   ✓    | The **new** key ID (step 1.3)                                 |
+   | `STORAGE_SECRET_ACCESS_KEY` |  ✓  |   ✓    | The **new** secret                                            |
+   | `GOTENBERG_URL`             |  ✓  |   ✓    | `http://omniconvert-gotenberg:3000` (see step 5)              |
+
+   `NODE_ENV=production`, `TRUST_PROXY=1`, `JWT_SECRET` and `GUEST_SESSION_SECRET` are set by the
+   Blueprint itself.
+
+4. Click **Apply**. The first build takes several minutes; Gotenberg is the slowest (about 1.5 GB).
+5. Open **omniconvert-gotenberg → Connect → Internal** and copy its internal address. If it is not
+   exactly `omniconvert-gotenberg:3000`, update `GOTENBERG_URL` on the API and the worker to
+   `http://<that address>`.
+6. **Custom domain for the API:** omniconvert-api → Settings → Custom Domains → add
+   `api.omniconvert.app`, then create the DNS record Render shows you. Render issues the
+   certificate automatically.
+
+What happens on every deploy:
+
+- The API runs `npm run migrate:up` before it starts, so new tables arrive automatically.
+  Migrations take a lock, so this is safe even if two instances start together.
+- Render calls `GET /api/v1/health` and only switches traffic once it answers 200
+  (database, storage and queue connected).
+
+Keep **one API instance** for now. Rate limits are counted in the API's memory, so several
+instances would each allow the full limit. Moving them to Redis is listed under v1 hardening.
+
+---
+
+## 3. Deploy the website on Vercel
+
+1. In Vercel: **Add New → Project**, import `DanyaalKarim/omniconvert`.
+2. **Root Directory:** `client`. Vercel detects Next.js and the npm workspace automatically.
+3. **Node.js version** (Settings → General): 24.x.
+4. **Environment variables** (Production):
+
+   | Variable              | Value                                   |
+   | --------------------- | --------------------------------------- |
+   | `NEXT_PUBLIC_API_URL` | `https://api.omniconvert.app/api/v1`    |
+   | `API_URL`             | `https://api.omniconvert.app/api/v1`    |
+
+   Set them **before** the first build. The API address is built into the page and into its
+   security policy (`connect-src`), so changing it later needs a redeploy.
+
+5. **Deploy**, then Settings → Domains → add `omniconvert.app` (and `www.omniconvert.app`
+   redirecting to it). Create the DNS records Vercel shows you.
+6. Check that `CLIENT_URL` on the Render API is exactly the website address you chose.
+
+Because the API address is https, the production build also sends HSTS and
+`upgrade-insecure-requests`, so browsers always use https.
+
+---
+
+## 4. Check the live site (smoke test)
+
+Run these in order after the first deploy. Use a private browser window.
+
+1. `https://api.omniconvert.app/api/v1/health` → `"success": true` with database, storage and
+   queue `connected`.
+2. Open the website. In the browser's developer tools (Console), there are no red
+   "Content Security Policy" or CORS errors.
+3. **Guest flow:** without signing in, merge two PDFs and download the result. Then press
+   **Delete now** and check that the download link stops working.
+4. **Image to PDF** with one image rotated: page 1 of the result is turned.
+5. **Word → PDF:** convert a DOCX with a table and an image. The result keeps both, with the same
+   page count as in Word. (This is the first live Gotenberg check; it was skipped locally.)
+6. **Accounts:** sign up, check that the dashboard lists your tasks, change the theme, sign out
+   and back in, then delete the test account.
+7. **Real client IP (`TRUST_PROXY`):** run a guest task from your laptop, then from a phone on
+   mobile data. Each should see its own daily count. If both share one count, the proxy setting is
+   wrong; contact Render support for the number of proxy hops in front of the service.
+8. **Clean-up:** after two hours, the B2 bucket holds none of the smoke-test files.
+
+---
+
+## 5. Operating the service
+
+| Task                     | How                                                                                       |
+| ------------------------ | ----------------------------------------------------------------------------------------- |
+| Logs                     | Render → service → Logs. Logs never contain file names, passwords or tokens.              |
+| Roll back                | Render → service → Events → pick an earlier deploy → Rollback. Vercel → Deployments → Promote. |
+| Rotate `JWT_SECRET`      | Copy the current value into `JWT_SECRET_PREVIOUS`, then set a new `JWT_SECRET`. Existing sign-ins keep working until they expire (7 days); then remove `JWT_SECRET_PREVIOUS`. |
+| Rotate storage keys      | Create a new B2 key, update both services, redeploy, then delete the old key.            |
+| Database backups         | Neon keeps point-in-time history (length depends on the plan).                           |
+| Scale conversions        | Raise `WORKER_LIGHT_CONCURRENCY` / `WORKER_OFFICE_CONCURRENCY`, or the worker's plan.     |
+| Upstash usage            | Upstash console → Usage. An idle worker uses about 100,000 commands a month.              |
+
+---
+
+## 6. Security review summary (Phase 9)
+
+Checked in code: authentication and cookies, guest sessions, CSRF origin check, CORS, rate limits,
+upload limits and type detection, ownership checks on every file, task and history query, download
+headers, error messages, logging redaction, environment validation, dependencies.
+
+Fixed in Phase 9:
+
+| Finding                                                                                         | Fix |
+| ----------------------------------------------------------------------------------------------- | --- |
+| A guest's simultaneous first uploads created two sessions, so the task refused one of the files | Starting a task now adopts files from a "twin" session: same network, started within 30 seconds, never used for a task, and the browser must already hold the file IDs |
+| The website sent no security headers                                                            | Content Security Policy, `X-Frame-Options: DENY`, `nosniff`, Referrer-Policy, Permissions-Policy, and HSTS on https |
+| A production `CLIENT_URL` could be plain http or not a URL at all                               | The API refuses to start unless it is a valid https URL in production |
+| A production install (`npm ci --omit=dev`) failed, because the Git hook installer was missing   | The hook installer now skips itself where husky is not installed |
+| 2 moderate advisories in `nodemon` (development only)                                           | Replaced by Node's built-in `node --watch`; `npm audit` reports 0 issues, and CI now fails on any moderate or worse advisory |
+
+Accepted for the MVP, planned for v1:
+
+- Rate limits live in API memory (one instance only, see §2).
+- The website's script policy allows inline scripts, because Next.js streams page data that way.
+  Moving to per-request nonces would make every page dynamic.
+- No password change or reset yet.
+
+---
+
+## Alternative: Railway
+
+Railway runs the same three back-end services from this repository:
+
+1. New Project → Deploy from GitHub repo, three times (one service each), all from the repo root.
+2. **API service:** Build command `npm ci --omit=dev -w server`; Start command
+   `npm run migrate:up -w server && npm start -w server`; Healthcheck path `/api/v1/health`;
+   variables as in §2 plus `NODE_ENV=production`, `TRUST_PROXY=1`, and your own
+   `JWT_SECRET` / `GUEST_SESSION_SECRET`, generated with:
+
+   ```powershell
+   node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
+   ```
+
+3. **Worker service:** variable `RAILWAY_DOCKERFILE_PATH=worker/Dockerfile`, no public domain.
+4. **Gotenberg service:** Settings → Root Directory `docker/gotenberg` (its image copies the
+   `fonts/` folder next to the Dockerfile), at least 2 GB of memory, no public domain, start
+   command as in `render.yaml` (`dockerCommand`). Set
+   `GOTENBERG_URL=http://${{gotenberg.RAILWAY_PRIVATE_DOMAIN}}:3000` on the API and the worker.
+   If the worker cannot reach it, check Railway's private-networking settings for the project.
+5. Add the custom domain `api.<your-domain>` to the API service. The website stays on Vercel.
