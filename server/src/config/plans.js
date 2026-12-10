@@ -12,7 +12,8 @@ const PLAN_LIMITS = Object.freeze({
     maxFileBytes: 25 * MB,
     maxTaskBytes: 80 * MB,
     maxFilesPerTask: 20,
-    maxFilesPerTaskByTool: Object.freeze({ 'image-to-pdf': 30 }),
+    // Word → PDF converts one document at a time below Premium (T12: "batch Premium").
+    maxFilesPerTaskByTool: Object.freeze({ 'image-to-pdf': 30, 'word-to-pdf': 1 }),
     tasksPer24h: 10,
     concurrentTasks: 1,
     processingTimeoutSeconds: 120,
@@ -22,7 +23,7 @@ const PLAN_LIMITS = Object.freeze({
     maxFileBytes: 50 * MB,
     maxTaskBytes: 200 * MB,
     maxFilesPerTask: 30,
-    maxFilesPerTaskByTool: Object.freeze({}),
+    maxFilesPerTaskByTool: Object.freeze({ 'word-to-pdf': 1 }),
     tasksPer24h: 30,
     concurrentTasks: 2,
     processingTimeoutSeconds: 120,

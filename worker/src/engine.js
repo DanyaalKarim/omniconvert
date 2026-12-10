@@ -38,7 +38,7 @@ async function ownerTier(db, task) {
 async function loadInputs(db, task) {
   const ids = task.input_files.map((file) => file.id);
   const { rows } = await db.query(
-    `SELECT id, object_key, original_name FROM files
+    `SELECT id, object_key, original_name, mime_type FROM files
      WHERE id = ANY($1::uuid[]) AND task_id = $2 AND deleted_at IS NULL`,
     [ids, task.id]
   );
@@ -49,19 +49,19 @@ async function loadInputs(db, task) {
   return ids.map((id) => byId.get(id)); // the user's order (FR-T01-01)
 }
 
-function withTimeout(promise, ms) {
+/** Rejects after `ms` and aborts `controller`, so the processor can stop its own work too. */
+function withTimeout(promise, ms, controller) {
   let timer;
   const timeout = new Promise((_, reject) => {
-    timer = setTimeout(
-      () =>
-        reject(
-          new ProcessingError(
-            'PROCESSING_TIMEOUT',
-            'Processing took too long. Please try again with smaller files.'
-          )
-        ),
-      ms
-    );
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(
+        new ProcessingError(
+          'PROCESSING_TIMEOUT',
+          'Processing took too long. Please try again with smaller files.'
+        )
+      );
+    }, ms);
   });
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
@@ -122,23 +122,44 @@ async function processTask({
         await storage.getObjectStream(file.object_key),
         fs.createWriteStream(localPath)
       );
-      inputs.push({ path: localPath, name: file.original_name });
+      inputs.push({ path: localPath, name: file.original_name, mimeType: file.mime_type });
     }
     await setProgress(10);
 
-    const outputs = await withTimeout(
-      processor({ inputs, options: task.options, workDir, onProgress: setProgress }),
-      timeoutMs
+    const controller = new AbortController();
+    const result = await withTimeout(
+      processor({
+        inputs,
+        options: task.options,
+        workDir,
+        onProgress: setProgress,
+        signal: controller.signal,
+      }),
+      timeoutMs,
+      controller
     );
+    // Processors return { outputs, engine, fidelity? }; a bare list is accepted too.
+    const {
+      outputs,
+      engine = null,
+      fidelity = null,
+    } = Array.isArray(result) ? { outputs: result } : result;
     await setProgress(90);
 
     storedKeys = await storeOutputs({ db, storage, task, outputs });
     await db.query(
       `UPDATE history SET status = 'success', progress = 100, finished_at = now(),
               output_filename = $2, output_size_kb = $3, output_count = $4,
-              expires_at = now() + ${RETENTION}
+              engine = $5, fidelity = $6, expires_at = now() + ${RETENTION}
        WHERE id = $1`,
-      [taskId, outputs[0].name, Math.ceil(outputs[0].sizeBytes / 1024), outputs.length]
+      [
+        taskId,
+        outputs[0].name,
+        Math.ceil(outputs[0].sizeBytes / 1024),
+        outputs.length,
+        engine,
+        fidelity ? JSON.stringify(fidelity) : null,
+      ]
     );
     log?.info({ outputs: outputs.length }, 'task succeeded');
     return { status: 'success' };

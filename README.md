@@ -59,8 +59,8 @@ Requirements are governed by **OC-SRS-001 v1.1** (the single source of truth; se
 | 2 | Auth & guest sessions API | ✅ Done |
 | 3 | Object storage (Backblaze B2, S3 API), upload API & 2-hour retention | ✅ Done |
 | 4 | Async task engine (Redis/BullMQ worker) & 2-hour retention | ✅ Done |
-| 5 | Conversion framework + Merge PDF, Image → PDF | ⬜ |
-| 5A | Worker containers + Gotenberg + high-fidelity Word → PDF (CR-12) | ⬜ |
+| 5 | Conversion framework + Merge PDF, Image → PDF | ✅ Done |
+| 5A | Worker containers + Gotenberg + high-fidelity Word → PDF (CR-12) | 🟡 Built; live Gotenberg check pending |
 | 6 | Frontend foundation & premium design system | ⬜ |
 | 7 | Frontend core flow (upload → workspace → processing → result) | ⬜ |
 | 8 | Accounts UI, dashboard & trust pages | ⬜ |
@@ -75,5 +75,6 @@ Requires Node.js 20+ (see `.nvmrc`).
 3. Create or update the database tables: `npm run migrate:up -w server`
 4. Start the API in development: `npm run dev`, then open `/api/v1/health` on the port set in `server/.env`.
 5. In a second terminal, start the worker that processes tasks: `npm run dev:worker`. It reads the same `server/.env`.
+6. For Word → PDF, start the Office engine with Docker Desktop running: `docker compose up -d gotenberg`, and set `GOTENBERG_URL=http://localhost:3001` in `server/.env`. It listens on this computer only.
 
 Other scripts (run from the root): `npm test`, `npm run lint`, `npm run format`. New migrations: `npm run migrate:create -w server -- <name>` (SQL files in `server/migrations`).

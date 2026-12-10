@@ -73,8 +73,37 @@ async function checkDailyAndConcurrentLimits(client, { owner, tier, ipHash }) {
  * Validates the files for the tool and plan, records the task (status `queued`), attaches the
  * files and counts the usage — all in one transaction. The caller enqueues it afterwards.
  */
+/**
+ * Checks the options against the tool's list (config/tools.js) and fills in defaults.
+ * Unknown options and unknown values are refused, so nothing unexpected reaches the worker.
+ */
+function normalizeOptions(tool, options = {}) {
+  const specs = TASK_TOOLS[tool].options;
+  const problems = [];
+  for (const key of Object.keys(options)) {
+    if (!Object.hasOwn(specs, key))
+      problems.push({ field: `options.${key}`, message: 'Unknown option.' });
+  }
+  const normalized = {};
+  for (const [key, spec] of Object.entries(specs)) {
+    const value = options[key] ?? spec.default;
+    if (!spec.values.includes(value)) {
+      problems.push({
+        field: `options.${key}`,
+        message: `Choose one of: ${spec.values.join(', ')}.`,
+      });
+    }
+    normalized[key] = value;
+  }
+  if (problems.length > 0) {
+    throw new HttpError(400, 'VALIDATION_ERROR', 'Some options are not valid.', problems);
+  }
+  return normalized;
+}
+
 async function createTask({ db, owner, tier, ipHash, tool, fileIds, options }) {
   const toolConfig = TASK_TOOLS[tool];
+  const taskOptions = normalizeOptions(tool, options);
   const limits = limitsFor(tier);
   const acceptedMime = new Set(UPLOAD_TOOLS[tool].accepts.map((key) => FILE_TYPES[key].mimeType));
   const maxFiles = limits.maxFilesPerTaskByTool[tool] ?? limits.maxFilesPerTask;
@@ -168,7 +197,7 @@ async function createTask({ db, owner, tier, ipHash, tool, fileIds, options }) {
     const task = await client.query(
       `INSERT INTO history (${column}, tool, status, options, input_files)
        VALUES ($1, $2, 'queued', $3, $4) RETURNING *`,
-      [owner.id, tool, JSON.stringify(options), JSON.stringify(inputFiles)]
+      [owner.id, tool, JSON.stringify(taskOptions), JSON.stringify(inputFiles)]
     );
     await client.query('UPDATE files SET task_id = $1 WHERE id = ANY($2::uuid[])', [
       task.rows[0].id,
@@ -224,6 +253,26 @@ async function liveOutputs(db, taskId) {
 
 const STAGES = { queued: 'queued', processing: 'processing' };
 
+/** Plain-language notes for the result page, e.g. FR-T12-03 font substitution. */
+function notesFor(task) {
+  const notes = [];
+  const substituted = task.fidelity?.fontsSubstituted ?? [];
+  if (task.status === 'success' && substituted.length > 0) {
+    const allCompatible = substituted.every((font) => font.metricCompatible);
+    notes.push({
+      code: 'FONTS_SUBSTITUTED',
+      message: allCompatible
+        ? 'Some fonts were substituted with ones that have the same size and spacing.'
+        : 'Some fonts were not available and were replaced. Spacing may differ slightly.',
+      fonts: substituted.map(({ requested, replacement }) => ({
+        requested,
+        replacement,
+      })),
+    });
+  }
+  return notes;
+}
+
 /** The task as the client sees it (FR-CORE-19/25/28). */
 function toPublicTask(task, outputs = []) {
   return {
@@ -244,6 +293,8 @@ function toPublicTask(task, outputs = []) {
       sizeBytes: Number(file.size_bytes),
       pageCount: file.page_count,
     })),
+    options: task.options,
+    notes: notesFor(task),
     error: task.error_code ? { code: task.error_code, message: task.error_message } : null,
     createdAt: task.created_at,
     startedAt: task.started_at,
@@ -293,6 +344,7 @@ async function listHistory(db, userId, { page, limit, tool, status }) {
 }
 
 module.exports = {
+  normalizeOptions,
   createTask,
   abandonTask,
   markTaskFailed,
