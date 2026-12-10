@@ -53,5 +53,5 @@ jobs:
         env:
           NEXT_TELEMETRY_DISABLED: '1'
 
-      - name: Dependency audit (production, high and critical)
-        run: npm audit --omit=dev --audit-level=high
+      - name: Dependency audit (all packages, moderate and above)
+        run: npm audit --audit-level=moderate

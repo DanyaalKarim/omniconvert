@@ -55,6 +55,20 @@ function loadConfig(env = process.env) {
     }
   }
 
+  // CLIENT_URL is the only origin the API trusts (CORS, origin check), so it must be exact.
+  let clientOrigin;
+  try {
+    clientOrigin = new URL(env.CLIENT_URL);
+  } catch {
+    clientOrigin = null;
+  }
+  if (!clientOrigin || !['http:', 'https:'].includes(clientOrigin.protocol)) {
+    throw new ConfigurationError('CLIENT_URL must be a full URL, such as https://omniconvert.app.');
+  }
+  if (isProduction && clientOrigin.protocol !== 'https:') {
+    throw new ConfigurationError('CLIENT_URL must use https:// in production.');
+  }
+
   if (env.JWT_SECRET === env.GUEST_SESSION_SECRET) {
     throw new ConfigurationError('JWT_SECRET and GUEST_SESSION_SECRET must be different values.');
   }

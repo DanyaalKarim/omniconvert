@@ -58,7 +58,7 @@ Requirements are governed by **OC-SRS-001 v1.1** (the single source of truth; se
 | 6 | Frontend foundation & premium design system (Next.js, CR-14) | ✅ Done |
 | 7 | Frontend core flow (upload → workspace → processing → result) | ✅ Done (PDF previews, per-image rotate) |
 | 8 | Accounts UI, dashboard & trust pages | ✅ Done (dashboard, account settings, security page) |
-| 9 | MVP hardening, QA & launch | ⬜ |
+| 9 | MVP hardening, QA & launch | ✅ Hardening done; launch follows [DEPLOYMENT.md](DEPLOYMENT.md) |
 
 ## Getting Started
 
@@ -71,5 +71,7 @@ Requires Node.js 20+ (see `.nvmrc`).
 5. In a second terminal, start the worker that processes tasks: `npm run dev:worker`. It reads the same `server/.env`.
 6. In a third terminal, start the website: `npm run dev:client`, then open http://localhost:3000. `CLIENT_URL` in `server/.env` must be `http://localhost:3000`; see `client/.env.example` to point the site at another API.
 7. For Word → PDF, start the Office engine with Docker Desktop running: `docker compose up -d gotenberg`, and set `GOTENBERG_URL=http://localhost:3001` in `server/.env`. It listens on this computer only.
+
+To put the site online (Vercel for the website; Render or Railway for the API, worker and Gotenberg), follow [DEPLOYMENT.md](DEPLOYMENT.md).
 
 Other scripts (run from the root): `npm test`, `npm run lint`, `npm run typecheck`, `npm run format`, `npm run build:client`. New migrations: `npm run migrate:create -w server -- <name>` (SQL files in `server/migrations`).

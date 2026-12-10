@@ -10,7 +10,7 @@
   },
   "scripts": {
     "start": "node index.js",
-    "dev": "nodemon index.js",
+    "dev": "node --watch index.js",
     "test": "vitest run",
     "test:watch": "vitest"
   },
@@ -24,7 +24,6 @@
     "sharp": "^0.35.6"
   },
   "devDependencies": {
-    "nodemon": "^3.1.14",
     "vitest": "^5.1.2"
   }
 }

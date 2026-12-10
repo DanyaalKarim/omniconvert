@@ -26,6 +26,24 @@ describe('loadConfig (FR-SYS-03 / FR-SYS-04)', () => {
     expect(() => loadConfig({ ...base, JWT_SECRET: 'short' })).toThrow(/at least 32/);
   });
 
+  it('requires CLIENT_URL to be a URL, and https in production', () => {
+    expect(() => loadConfig({ ...base, CLIENT_URL: 'localhost:3000' })).toThrow(/full URL/);
+    const production = {
+      ...base,
+      NODE_ENV: 'production',
+      STORAGE_ENDPOINT: 'https://s3.example.com',
+      STORAGE_BUCKET: 'b',
+      STORAGE_ACCESS_KEY_ID: 'k',
+      STORAGE_SECRET_ACCESS_KEY: 's',
+      REDIS_URL: 'rediss://example.com:6379',
+      GOTENBERG_URL: 'http://gotenberg:3000',
+    };
+    expect(() => loadConfig(production)).toThrow(/https:\/\/ in production/);
+    expect(loadConfig({ ...production, CLIENT_URL: 'https://omniconvert.app' }).isProduction).toBe(
+      true
+    );
+  });
+
   it('requires storage, Redis and Gotenberg in production', () => {
     expect(() => loadConfig({ ...base, NODE_ENV: 'production' })).toThrow(
       /STORAGE_ENDPOINT.*REDIS_URL.*GOTENBERG_URL/
