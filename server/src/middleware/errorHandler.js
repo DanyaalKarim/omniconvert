@@ -1,51 +1,47 @@
 /**
  * server/src/middleware/errorHandler.js
- * Centralized error handling (Phase 4, Step 6).
+ * Centralized error handling.
  *
- * Contract (ARCHITECTURE.md §5.4):
- *   { "success": false, "error": { "code", "message" } }
+ * Contract (SRS FR-SYS-02, EIR-API-3 — CR-05):
+ *   { "success": false, "error": { "code", "message", "details?" } }
  *
  * Security rules:
  *   - Stack traces are NEVER sent to the client.
- *   - Unexpected 5xx errors are logged server-side in full, but the client
- *     only ever sees a generic message in production.
- *   - Only errors explicitly marked `expose` (or 4xx client errors) leak
- *     their message to the response in any environment.
+ *   - 5xx details are logged server-side only; production clients get a generic message.
+ *   - 4xx messages (and errors marked `expose`) are safe to return.
  */
 
-/** 404 for unmatched routes — keeps every response JSON, even outside /api. */
-function notFound(req, res, next) {
-  const err = new Error(`Route not found: ${req.method} ${req.originalUrl}`);
-  err.status = 404;
-  err.expose = true; // safe to show: echoes only the requested path
-  next(err);
+const { HttpError } = require('../utils/httpError');
+const logger = require('../utils/logger');
+
+/** 404 for unmatched routes — keeps every response JSON. */
+function notFound(req, _res, next) {
+  next(new HttpError(404, 'NOT_FOUND', `Route not found: ${req.method} ${req.path}`));
 }
 
-/** Central error handler — must keep the 4-arg signature. */
-// eslint-disable-next-line no-unused-vars
-function errorHandler(err, req, res, next) {
-  const status = Number.isInteger(err.status) ? err.status : 500;
+/** Central error handler — Express requires the 4-argument signature. */
+function errorHandler(err, req, res, _next) {
+  const status = Number.isInteger(err.status) && err.status >= 400 ? err.status : 500;
   const isProduction = process.env.NODE_ENV === 'production';
+  const log = req.log || logger;
 
-  // Full detail goes to the server log only (never to the client).
   if (status >= 500) {
-    console.error(`[error] ${req.method} ${req.originalUrl} ->`, err.stack || err.message);
+    log.error({ err }, 'request failed');
   } else {
-    console.warn(`[warn]  ${req.method} ${req.originalUrl} -> ${err.message}`);
+    log.warn({ code: err.code, status }, err.message);
   }
 
-  const clientMessage =
-    status < 500 || err.expose || !isProduction
-      ? err.message
-      : 'Internal server error';
-
-  res.status(status).json({
+  const exposeMessage = status < 500 || err.expose || !isProduction;
+  const body = {
     success: false,
     error: {
       code: err.code || `HTTP_${status}`,
-      message: clientMessage,
+      message: exposeMessage ? err.message : 'Internal server error',
     },
-  });
+  };
+  if (status < 500 && err.details !== undefined) body.error.details = err.details;
+
+  res.status(status).json(body);
 }
 
 module.exports = { notFound, errorHandler };

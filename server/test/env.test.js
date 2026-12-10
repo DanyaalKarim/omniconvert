@@ -1,0 +1,34 @@
+import { describe, it, expect } from 'vitest';
+import { loadConfig, ConfigurationError } from '../src/config/env.js';
+
+const base = {
+  NODE_ENV: 'development',
+  DATABASE_URL: 'postgresql://u:p@localhost:5432/db',
+  JWT_SECRET: 'x'.repeat(32),
+  GUEST_SESSION_SECRET: 'y'.repeat(32),
+  CLIENT_URL: 'http://localhost:5173',
+};
+
+describe('loadConfig (FR-SYS-03 / FR-SYS-04)', () => {
+  it('accepts a complete development environment', () => {
+    const config = loadConfig(base);
+    expect(config.port).toBe(3000);
+    expect(config.notYetConfigured).toContain('REDIS_URL');
+  });
+
+  it('names missing variables without printing values', () => {
+    const { JWT_SECRET: _omit, ...env } = base;
+    expect(() => loadConfig(env)).toThrow(ConfigurationError);
+    expect(() => loadConfig(env)).toThrow(/JWT_SECRET/);
+  });
+
+  it('rejects short secrets', () => {
+    expect(() => loadConfig({ ...base, JWT_SECRET: 'short' })).toThrow(/at least 32/);
+  });
+
+  it('requires storage, Redis and Gotenberg in production', () => {
+    expect(() => loadConfig({ ...base, NODE_ENV: 'production' })).toThrow(
+      /STORAGE_ENDPOINT.*REDIS_URL.*GOTENBERG_URL/
+    );
+  });
+});
