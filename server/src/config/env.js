@@ -49,21 +49,34 @@ function loadConfig(env = process.env) {
     );
   }
 
-  for (const key of ['JWT_SECRET', 'GUEST_SESSION_SECRET']) {
-    if (env[key].length < MIN_SECRET_LENGTH) {
+  for (const key of ['JWT_SECRET', 'GUEST_SESSION_SECRET', 'JWT_SECRET_PREVIOUS']) {
+    if (isSet(env[key]) && env[key].length < MIN_SECRET_LENGTH) {
       throw new ConfigurationError(`${key} must be at least ${MIN_SECRET_LENGTH} characters long.`);
     }
   }
 
+  if (env.JWT_SECRET === env.GUEST_SESSION_SECRET) {
+    throw new ConfigurationError('JWT_SECRET and GUEST_SESSION_SECRET must be different values.');
+  }
+
   const port = Number(env.PORT) || 3000;
+  // Number of reverse proxies in front of the API (e.g. 1 behind a load balancer); 0 = none.
+  // Needed so req.ip is the real client address for rate limits and guest limits.
+  const trustProxy = Number.parseInt(env.TRUST_PROXY ?? '0', 10);
+  if (!Number.isInteger(trustProxy) || trustProxy < 0) {
+    throw new ConfigurationError('TRUST_PROXY must be a whole number (0 when not behind a proxy).');
+  }
 
   return Object.freeze({
     nodeEnv,
     isProduction,
     port,
+    trustProxy,
     clientUrl: env.CLIENT_URL,
     databaseUrl: env.DATABASE_URL,
     jwtSecret: env.JWT_SECRET,
+    // Optional: the previous secret, still accepted for verification during rotation (NFR-SEC-04).
+    jwtSecretPrevious: isSet(env.JWT_SECRET_PREVIOUS) ? env.JWT_SECRET_PREVIOUS : null,
     guestSessionSecret: env.GUEST_SESSION_SECRET,
     storage: Object.freeze({
       endpoint: env.STORAGE_ENDPOINT || null,

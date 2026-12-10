@@ -21,6 +21,13 @@ function notFound(req, _res, next) {
 
 /** Central error handler — Express requires the 4-argument signature. */
 function errorHandler(err, req, res, _next) {
+  // Body-parser failures carry a status but no stable code.
+  if (err.type === 'entity.parse.failed') {
+    err = new HttpError(400, 'INVALID_JSON', 'The request body is not valid JSON.');
+  } else if (err.type === 'entity.too.large') {
+    err = new HttpError(413, 'PAYLOAD_TOO_LARGE', 'The request body is too large.');
+  }
+
   const status = Number.isInteger(err.status) && err.status >= 400 ? err.status : 500;
   const isProduction = process.env.NODE_ENV === 'production';
   const log = req.log || logger;

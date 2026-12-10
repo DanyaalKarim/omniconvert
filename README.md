@@ -56,7 +56,7 @@ Requirements are governed by **OC-SRS-001 v1.1** (the single source of truth; se
 |---|---|---|
 | 0 | Repository, tooling & alignment fixes (`/api/v1/health`, env validation, logging, CI) | ✅ Done |
 | 1 | Database migrations (extended `history`, `files`, `guest_sessions`, `usage_events`) | ✅ Done |
-| 2 | Auth & guest sessions API | ⬜ |
+| 2 | Auth & guest sessions API | ✅ Done |
 | 3 | Cloudflare R2 storage & upload API | ⬜ |
 | 4 | Async task engine (Redis/BullMQ worker) & 2-hour retention | ⬜ |
 | 5 | Conversion framework + Merge PDF, Image → PDF | ⬜ |

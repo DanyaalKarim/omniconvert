@@ -1,26 +1,63 @@
 /**
  * server/src/app.js
- * Express application factory. Dependencies (config, health checks) are injected so the
- * app can be tested without a real database. Feature routers are mounted here per phase:
- *   Phase 2 → /api/v1/auth    Phase 3 → /api/v1/files    Phase 4 → /api/v1/tasks, /history
+ * Express application factory. Dependencies (config, database pool, health checks) are
+ * injected so the app can be tested against a throwaway database. Feature routers:
+ *   Phase 2 → /api/v1/auth, /api/v1/account    Phase 3 → /api/v1/files
+ *   Phase 4 → /api/v1/tasks, /api/v1/history
  */
 
 const express = require('express');
 const cors = require('cors');
+const helmet = require('helmet');
+const cookieParser = require('cookie-parser');
 const requestLogger = require('./middleware/requestLogger');
+const { createRateLimiters } = require('./middleware/rateLimits');
+const { createOriginCheck } = require('./middleware/originCheck');
+const { createIdentify, createEnsureGuestSession } = require('./middleware/authMiddleware');
 const { createHealthRouter } = require('./routes/healthRoutes');
+const { createAuthRouter } = require('./routes/authRoutes');
 const { notFound, errorHandler } = require('./middleware/errorHandler');
 
-function createApp({ config, checks = {} }) {
+/**
+ * @param {object} deps
+ * @param {object} deps.config      Validated config (src/config/env.js)
+ * @param {import('pg').Pool} [deps.db]  Database pool; feature routes are mounted only with one
+ * @param {object} [deps.checks]    Health checks
+ * @param {object} [deps.rateLimits] Overrides, e.g. { authPerMinute } (tests)
+ * @param {(app: express.Express, helpers: object) => void} [deps.extendRoutes] Test hook
+ */
+function createApp({ config, db, checks = {}, rateLimits = {}, extendRoutes }) {
   const app = express();
   app.disable('x-powered-by');
+  app.set('trust proxy', config.trustProxy ?? 0);
+
+  const limiters = createRateLimiters(rateLimits);
 
   app.use(requestLogger);
+  // SRS NFR-SEC-02. The API only returns JSON, so its pages may load nothing and be framed nowhere.
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        useDefaults: false,
+        directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] },
+      },
+    })
+  );
   app.use(cors({ origin: config.clientUrl, credentials: true })); // SRS FR-SYS-05
+  app.use(limiters.global);
   app.use(express.json({ limit: '1mb' }));
+  app.use(cookieParser());
+  app.use(createOriginCheck(config));
 
   const v1 = express.Router();
   v1.use(createHealthRouter(checks));
+
+  if (db) {
+    v1.use(createIdentify({ db, config }));
+    v1.use(createAuthRouter({ db, config, authLimiter: limiters.auth }));
+    extendRoutes?.(v1, { ensureGuestSession: createEnsureGuestSession({ db, config }) });
+  }
+
   app.use('/api/v1', v1); // SRS DC-2: every route is versioned
 
   app.use(notFound);

@@ -1,0 +1,40 @@
+/**
+ * server/src/validators/authValidators.js
+ * Request schemas for auth and account endpoints (SRS NFR-SEC-05, FR-AUTH-01/02).
+ */
+
+const { z } = require('zod');
+const { isCommonPassword } = require('../utils/commonPasswords');
+
+const MAX_BCRYPT_BYTES = 72; // bcrypt ignores anything after 72 bytes
+
+const email = z.preprocess(
+  (value) => (typeof value === 'string' ? value.trim().toLowerCase() : value),
+  z.email('Enter a valid email address.').max(254, 'Email is too long.')
+);
+
+const newPassword = z
+  .string('Password is required.')
+  .min(8, 'Password must be at least 8 characters.')
+  .refine((value) => Buffer.byteLength(value, 'utf8') <= MAX_BCRYPT_BYTES, {
+    message: `Password must be at most ${MAX_BCRYPT_BYTES} bytes long.`,
+  })
+  .refine((value) => !isCommonPassword(value), {
+    message: 'This password is too common. Choose something harder to guess.',
+  });
+
+const displayName = z.preprocess(
+  (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+  z.string().trim().max(80, 'Name must be at most 80 characters.').optional()
+);
+
+const registerSchema = z.object({ email, password: newPassword, name: displayName });
+
+const loginSchema = z.object({
+  email,
+  password: z.string('Password is required.').min(1, 'Password is required.').max(1024),
+});
+
+const deleteAccountSchema = z.object({ confirmEmail: email });
+
+module.exports = { registerSchema, loginSchema, deleteAccountSchema };

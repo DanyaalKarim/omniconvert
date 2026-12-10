@@ -26,6 +26,7 @@ const migrate = (direction, count) =>
     migrationsSchema: schema,
     createMigrationsSchema: true,
     migrationsTable: 'pgmigrations',
+    noLock: true, // each test file has its own schema, so files may migrate in parallel
     checkOrder: true,
     log: () => {},
   });
