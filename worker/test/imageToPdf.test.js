@@ -5,7 +5,13 @@ import zlib from 'node:zlib';
 import sharp from 'sharp';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { PDFDocument, PDFRawStream, PDFName, PDFArray } from 'pdf-lib';
-import { imageToPdf, placement, PAGE_SIZES, MARGINS } from '../src/processors/imageToPdf.js';
+import {
+  imageToPdf,
+  placement,
+  withUserRotation,
+  PAGE_SIZES,
+  MARGINS,
+} from '../src/processors/imageToPdf.js';
 
 const solid = (width, height, background = { r: 200, g: 40, b: 40 }) =>
   sharp({ create: { width, height, channels: 3, background } });
@@ -90,6 +96,29 @@ describe('Image to PDF (FR-T02-01…06)', () => {
     expect(images).toHaveLength(1);
     expect(images[0].filter).toBe('/DCTDecode');
     expect(Buffer.from(images[0].bytes).equals(jpeg)).toBe(true); // not re-compressed
+  });
+
+  it('adds the user’s clockwise rotation to the drawing angle (FR-T02-04)', () => {
+    expect(withUserRotation(0, 0)).toBe(0);
+    expect(withUserRotation(0, 90)).toBe(-90);
+    expect(withUserRotation(0, 180)).toBe(180);
+    expect(withUserRotation(0, 270)).toBe(90);
+    expect(withUserRotation(-90, 90)).toBe(180); // EXIF 6 photo turned once more
+    expect(withUserRotation(90, 90)).toBe(0); // EXIF 8 photo turned back upright
+  });
+
+  it('rotates each image as asked without re-compressing it (FR-T02-04)', async () => {
+    const landscape = await solid(1600, 1200).jpeg().toBuffer();
+    const { outputs } = await run(
+      [await write('a.jpg', landscape), await write('b.jpg', landscape)],
+      { pageSize: 'fit', rotations: [90, 0] }
+    );
+    const buffer = await fs.readFile(outputs[0].path);
+    const { pdf, images } = await embeddedImages(buffer);
+    // 72 dpi → 1 pt per pixel; the turned image makes a portrait page, the other landscape
+    expect(pdf.getPage(0).getSize()).toEqual({ width: 1200, height: 1600 });
+    expect(pdf.getPage(1).getSize()).toEqual({ width: 1600, height: 1200 });
+    expect(images.every((image) => Buffer.from(image.bytes).equals(landscape))).toBe(true);
   });
 
   it('keeps rotated phone photos untouched and turns them on the page (FR-T02-02)', async () => {

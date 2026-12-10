@@ -33,6 +33,14 @@ function describeTool(entry, tier) {
           extensions: FILE_TYPES[key].extensions,
         }))
       : [],
+    fileOptions: available
+      ? Object.entries(task.fileOptions ?? {}).map(([key, spec]) => ({
+          key,
+          label: spec.label,
+          values: spec.values,
+          default: spec.default,
+        }))
+      : [],
     options: available
       ? Object.entries(task.options).map(([key, spec]) => ({
           key,

@@ -77,11 +77,12 @@ async function checkDailyAndConcurrentLimits(client, { owner, tier, ipHash }) {
  * Checks the options against the tool's list (config/tools.js) and fills in defaults.
  * Unknown options and unknown values are refused, so nothing unexpected reaches the worker.
  */
-function normalizeOptions(tool, options = {}) {
+function normalizeOptions(tool, options = {}, fileCount = 0) {
   const specs = TASK_TOOLS[tool].options;
+  const fileSpecs = TASK_TOOLS[tool].fileOptions ?? {};
   const problems = [];
   for (const key of Object.keys(options)) {
-    if (!Object.hasOwn(specs, key))
+    if (!Object.hasOwn(specs, key) && !Object.hasOwn(fileSpecs, key))
       problems.push({ field: `options.${key}`, message: 'Unknown option.' });
   }
   const normalized = {};
@@ -95,6 +96,23 @@ function normalizeOptions(tool, options = {}) {
     }
     normalized[key] = value;
   }
+  // Per-file options: one value per file, in file order; stored only when something differs.
+  for (const [key, spec] of Object.entries(fileSpecs)) {
+    const list = options[key];
+    if (list === undefined) continue;
+    if (
+      !Array.isArray(list) ||
+      list.length !== fileCount ||
+      !list.every((value) => spec.values.includes(value))
+    ) {
+      problems.push({
+        field: `options.${key}`,
+        message: `Give one value per file, each one of: ${spec.values.join(', ')}.`,
+      });
+      continue;
+    }
+    if (list.some((value) => value !== spec.default)) normalized[key] = list;
+  }
   if (problems.length > 0) {
     throw new HttpError(400, 'VALIDATION_ERROR', 'Some options are not valid.', problems);
   }
@@ -103,7 +121,7 @@ function normalizeOptions(tool, options = {}) {
 
 async function createTask({ db, owner, tier, ipHash, tool, fileIds, options }) {
   const toolConfig = TASK_TOOLS[tool];
-  const taskOptions = normalizeOptions(tool, options);
+  const taskOptions = normalizeOptions(tool, options, fileIds.length);
   const limits = limitsFor(tier);
   const acceptedMime = new Set(UPLOAD_TOOLS[tool].accepts.map((key) => FILE_TYPES[key].mimeType));
   const maxFiles = limits.maxFilesPerTaskByTool[tool] ?? limits.maxFilesPerTask;
@@ -340,7 +358,19 @@ async function listHistory(db, userId, { page, limit, tool, status }) {
      ORDER BY created_at DESC LIMIT $${values.length - 1} OFFSET $${values.length}`,
     values
   );
-  return { rows, total };
+  // Result files still available for download (FR-HIS-01/03), one query for the whole page.
+  const outputs = new Map(rows.map((row) => [row.id, []]));
+  if (rows.length > 0) {
+    const files = await db.query(
+      `SELECT id, task_id, original_name, mime_type, size_bytes, page_count FROM files
+       WHERE task_id = ANY($1::uuid[]) AND role = 'output' AND deleted_at IS NULL
+         AND expires_at > now()
+       ORDER BY created_at`,
+      [rows.map((row) => row.id)]
+    );
+    for (const file of files.rows) outputs.get(file.task_id).push(file);
+  }
+  return { rows: rows.map((row) => ({ row, outputs: outputs.get(row.id) })), total };
 }
 
 module.exports = {

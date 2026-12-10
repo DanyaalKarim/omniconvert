@@ -5,6 +5,7 @@
  */
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { api } from '@/lib/api';
+import { useTheme } from './ThemeProvider';
 import type { User } from '@/lib/types';
 
 interface Session {
@@ -18,8 +19,18 @@ interface Session {
 const SessionContext = createContext<Session | null>(null);
 
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUserState] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const { setPreference } = useTheme();
+
+  /** Sets the user; a signed-in user's saved appearance follows them to this device. */
+  const setUser = useCallback(
+    (next: User | null) => {
+      setUserState(next);
+      if (next?.themePreference) setPreference(next.themePreference);
+    },
+    [setPreference]
+  );
 
   const refresh = useCallback(async () => {
     try {
@@ -29,7 +40,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [setUser]);
 
   useEffect(() => {
     let live = true;
@@ -43,12 +54,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return () => {
       live = false;
     };
-  }, []);
+  }, [setUser]);
 
   const signOut = useCallback(async () => {
     await api.logout().catch(() => {});
     setUser(null);
-  }, []);
+  }, [setUser]);
 
   return (
     <SessionContext.Provider value={{ user, loading, refresh, signOut, setUser }}>

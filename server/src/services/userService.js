@@ -73,6 +73,25 @@ async function userTasksLast24h(db, userId) {
 }
 
 /** FR-AUTH-14: history, files, usage and claimed guest links go with the account (FK cascade). */
+/** Updates the display name and/or appearance preference; returns the public row. */
+async function updateUser(db, id, { name, themePreference }) {
+  const sets = [];
+  const values = [id];
+  if (name !== undefined) {
+    values.push(name);
+    sets.push(`name = $${values.length}`);
+  }
+  if (themePreference !== undefined) {
+    values.push(themePreference);
+    sets.push(`theme_preference = $${values.length}`);
+  }
+  const { rows } = await db.query(
+    `UPDATE users SET ${sets.join(', ')} WHERE id = $1 RETURNING ${PUBLIC_COLUMNS}`,
+    values
+  );
+  return rows[0] || null;
+}
+
 async function deleteUser(db, id) {
   const { rowCount } = await db.query('DELETE FROM users WHERE id = $1', [id]);
   return rowCount === 1;
@@ -84,5 +103,6 @@ module.exports = {
   verifyCredentials,
   findUserById,
   userTasksLast24h,
+  updateUser,
   deleteUser,
 };

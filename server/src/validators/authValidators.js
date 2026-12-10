@@ -37,4 +37,16 @@ const loginSchema = z.object({
 
 const deleteAccountSchema = z.object({ confirmEmail: email });
 
-module.exports = { registerSchema, loginSchema, deleteAccountSchema };
+/** FR-AUTH-13 (display name) and the appearance preference (OC-UXD-001 §7.9). */
+const updateAccountSchema = z
+  .object({
+    name: z.preprocess(
+      (value) => (typeof value === 'string' && value.trim() === '' ? null : value),
+      z.string().trim().max(80, 'Name must be at most 80 characters.').nullable().optional()
+    ),
+    themePreference: z.enum(['system', 'light', 'dark']).optional(),
+  })
+  .strict()
+  .refine((body) => Object.keys(body).length > 0, { message: 'Nothing to update.' });
+
+module.exports = { registerSchema, loginSchema, deleteAccountSchema, updateAccountSchema };

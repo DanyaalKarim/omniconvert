@@ -3,9 +3,20 @@
  * Workspace file tiles — OC-UXD-001 §5.5. Order matters (merge order), so tiles can be
  * reordered by mouse drag or fully by keyboard via the grip handle: Space picks up,
  * arrow keys move, Space drops, Esc cancels — each step announced (WCAG 2.5.7, 4.1.3).
+ * PDFs show their real first page (FR-CORE-11); images can be turned a quarter at a time
+ * (FR-T02-04), and the preview turns with them.
  */
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { CircleAlert, FileText, GripVertical, Plus, RotateCcw, X } from 'lucide-react';
+import {
+  CircleAlert,
+  FileText,
+  GripVertical,
+  Plus,
+  RotateCcw,
+  RotateCcwSquare,
+  RotateCwSquare,
+  X,
+} from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { formatBytes, middleTruncate } from '@/lib/format';
 import { ProgressRing } from '@/components/ui/Progress';
@@ -19,13 +30,29 @@ export interface WorkspaceFile {
   pageCount?: number | null;
   error?: string;
   previewUrl?: string;
+  /** Clockwise turn chosen by the user, in degrees: 0, 90, 180 or 270. */
+  rotation?: number;
 }
 
 function Thumbnail({ item }: { item: WorkspaceFile }) {
   if (item.previewUrl) {
+    const rotation = item.rotation ?? 0;
+    // A quarter turn swaps width and height, so the image is laid out in a box the shape of
+    // the tile turned on its side (tile is 3:4) and then rotated into place.
+    const quarter = rotation % 180 !== 0;
     return (
       // eslint-disable-next-line @next/next/no-img-element -- local blob preview
-      <img src={item.previewUrl} alt="" className="size-full object-contain" draggable={false} />
+      <img
+        src={item.previewUrl}
+        alt=""
+        draggable={false}
+        className="absolute top-1/2 left-1/2 object-contain transition-transform duration-300 ease-standard motion-reduce:transition-none"
+        style={{
+          width: quarter ? '133.334%' : '100%',
+          height: quarter ? '75%' : '100%',
+          transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
+        }}
+      />
     );
   }
   const isPdf = item.file.name.toLowerCase().endsWith('.pdf');
@@ -59,6 +86,8 @@ export function FileGrid({
   onRetry,
   onMove,
   addLabel,
+  rotatable = false,
+  onRotate,
 }: {
   items: WorkspaceFile[];
   ordered: boolean;
@@ -68,6 +97,9 @@ export function FileGrid({
   onRetry: (key: string) => void;
   onMove: (from: number, to: number) => void;
   addLabel: string;
+  /** Show rotate buttons on image tiles (Image to PDF). */
+  rotatable?: boolean;
+  onRotate?: (key: string, rotation: number) => void;
 }) {
   const [picked, setPicked] = useState<{ key: string; origin: number } | null>(null);
   const [dragKey, setDragKey] = useState<string | null>(null);
@@ -110,6 +142,16 @@ export function FileGrid({
     if (target < 0 || target >= total) return;
     onMove(index, target);
     setAnnouncement(`${name}, position ${target + 1} of ${total}.`);
+  }
+
+  function rotate(item: WorkspaceFile, step: 90 | -90) {
+    const rotation = ((((item.rotation ?? 0) + step) % 360) + 360) % 360;
+    onRotate?.(item.key, rotation);
+    setAnnouncement(
+      rotation === 0
+        ? `${item.file.name} is upright.`
+        : `${item.file.name} turned ${rotation}° clockwise.`
+    );
   }
 
   return (
@@ -160,6 +202,28 @@ export function FileGrid({
                   <div className="absolute inset-0 grid place-items-center bg-surface/70 backdrop-blur-[2px] dark:bg-raised/70">
                     <ProgressRing value={item.progress} size={40} />
                     <span className="sr-only">Uploading, {Math.round(item.progress * 100)}%</span>
+                  </div>
+                )}
+                {rotatable && item.previewUrl && item.status !== 'error' && (
+                  <div className="absolute inset-x-0 bottom-2 flex justify-center gap-1.5 opacity-100 transition-opacity duration-150 sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100">
+                    <button
+                      type="button"
+                      onClick={() => rotate(item, -90)}
+                      aria-label={`Rotate ${item.file.name} left`}
+                      title="Rotate left"
+                      className="grid size-8 place-items-center rounded-full bg-surface/95 text-ink-muted shadow-e2 ring-1 ring-line transition-colors hover:text-link dark:bg-raised/95"
+                    >
+                      <RotateCcwSquare aria-hidden="true" size={16} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => rotate(item, 90)}
+                      aria-label={`Rotate ${item.file.name} right`}
+                      title="Rotate right"
+                      className="grid size-8 place-items-center rounded-full bg-surface/95 text-ink-muted shadow-e2 ring-1 ring-line transition-colors hover:text-link dark:bg-raised/95"
+                    >
+                      <RotateCwSquare aria-hidden="true" size={16} />
+                    </button>
                   </div>
                 )}
                 {ordered && (

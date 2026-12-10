@@ -8,7 +8,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Crown, LogOut, Menu, Search, X } from 'lucide-react';
+import { ChevronDown, LayoutDashboard, LogOut, Menu, Search, UserRound, X } from 'lucide-react';
 import type { Catalogue, Tool } from '@/lib/types';
 import { ToolGlyph } from '@/lib/icons';
 import { Logo } from '@/components/ui/Logo';
@@ -16,6 +16,7 @@ import { Badge } from '@/components/ui/Badge';
 import { ButtonLink } from '@/components/ui/Button';
 import { ThemeToggle } from './ThemeToggle';
 import { useSession } from './SessionProvider';
+import { AccountMenu, Avatar } from './AccountMenu';
 import { cn } from '@/lib/cn';
 
 function useScrolled(threshold = 8) {
@@ -130,35 +131,38 @@ function AccountArea({ compact = false }: { compact?: boolean }) {
       </div>
     );
   }
-  const initial = (user.name ?? user.email).trim().charAt(0).toUpperCase();
+  if (!compact) return <AccountMenu user={user} onSignOut={signOut} />;
+  // Mobile sheet: the same choices as plain links.
   return (
-    <div className={cn('flex items-center gap-3', compact && 'justify-between')}>
-      <span className="flex items-center gap-2">
-        <span
-          aria-hidden="true"
-          className={cn(
-            'grid size-9 place-items-center rounded-full bg-primary-100 font-display text-sm font-bold text-primary-700 dark:bg-primary-950 dark:text-primary-300',
-            user.plan === 'premium' && 'ring-2 ring-gold-500 ring-offset-2 ring-offset-canvas'
-          )}
-        >
-          {initial}
+    <div className="space-y-3">
+      <div className="flex items-center gap-3">
+        <Avatar user={user} />
+        <span className="min-w-0">
+          <span className="block truncate text-sm font-semibold text-ink">
+            {user.name ?? user.email}
+          </span>
+          <span className="block truncate type-caption text-ink-subtle">
+            {user.plan === 'premium' ? 'Premium' : 'Free'} plan
+          </span>
         </span>
-        <span className="max-w-40 truncate text-sm font-medium text-ink">
-          {user.name ?? user.email}
-        </span>
-        {user.plan === 'premium' && <Crown aria-label="Premium" className="size-4 text-gold-600" />}
-      </span>
-      <button
-        type="button"
-        onClick={() => void signOut()}
-        className="inline-flex h-9 items-center gap-1.5 rounded-sm px-2.5 text-sm font-semibold text-ink-muted hover:bg-sunken hover:text-ink"
-      >
-        <LogOut aria-hidden="true" size={16} />
-        Sign out
-      </button>
+      </div>
+      <nav aria-label="Account" className="grid gap-1">
+        <Link href="/dashboard" className={SHEET_LINK}>
+          <LayoutDashboard aria-hidden="true" size={18} /> Dashboard
+        </Link>
+        <Link href="/account" className={SHEET_LINK}>
+          <UserRound aria-hidden="true" size={18} /> Account settings
+        </Link>
+        <button type="button" onClick={() => void signOut()} className={SHEET_LINK}>
+          <LogOut aria-hidden="true" size={18} /> Sign out
+        </button>
+      </nav>
     </div>
   );
 }
+
+const SHEET_LINK =
+  'flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-base font-medium text-ink hover:bg-sunken';
 
 export function Header({ catalogue }: { catalogue: Catalogue }) {
   const scrolled = useScrolled();

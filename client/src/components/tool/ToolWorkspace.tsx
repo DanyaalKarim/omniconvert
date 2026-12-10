@@ -8,7 +8,8 @@ import Link from 'next/link';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowRight, CircleAlert, RotateCcw, Trash2 } from 'lucide-react';
 import type { Task, Tool, ToolLimits } from '@/lib/types';
-import { ApiError, api, uploadFile } from '@/lib/api';
+import { ApiError, api, uploadFile, type TaskOptions } from '@/lib/api';
+import { pdfThumbnail } from '@/lib/pdfPreview';
 import { copyFor } from '@/lib/toolCopy';
 import {
   acceptAttribute,
@@ -37,6 +38,7 @@ type Phase =
 
 const UPLOAD_CONCURRENCY = 3;
 const IMAGE_PREVIEW = /\.(jpe?g|png|webp)$/i;
+const PDF_FILE = /\.pdf$/i;
 let keySeed = 0;
 
 function move<T>(list: T[], from: number, to: number): T[] {
@@ -58,6 +60,7 @@ export function ToolWorkspace({ tool, related }: { tool: Tool; related: Tool[] }
     Object.fromEntries(tool.options.map((option) => [option.key, option.default]))
   );
   const [phase, setPhase] = useState<Phase>({ name: 'edit' });
+  const rotatable = (tool.fileOptions ?? []).some((option) => option.key === 'rotations');
   const [startError, setStartError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -173,10 +176,22 @@ export function ToolWorkspace({ tool, related }: { tool: Tool; related: Tool[] }
       setItems(itemsRef.current);
       queue.current.push(...fresh.map((item) => item.key));
       pump();
+      // Real first-page previews for PDFs, drawn locally while the upload runs (FR-CORE-11).
+      for (const item of fresh) {
+        if (!PDF_FILE.test(item.file.name)) continue;
+        void pdfThumbnail(item.file).then((url) => {
+          if (!url) return;
+          if (itemsRef.current.some((other) => other.key === item.key)) {
+            update(item.key, { previewUrl: url });
+          } else {
+            URL.revokeObjectURL(url); // removed before the preview was ready
+          }
+        });
+      }
       setStartError(null);
       if (wasEmpty) requestAnimationFrame(() => workspaceHeading.current?.focus());
     },
-    [tool.accepts, limits, pump, push]
+    [tool.accepts, limits, pump, push, update]
   );
 
   const picker = useFilePicker(acceptAttribute(tool.accepts), limits.maxFiles > 1, addFiles);
@@ -266,7 +281,11 @@ export function ToolWorkspace({ tool, related }: { tool: Tool; related: Tool[] }
     setStartError(null);
     try {
       const fileIds = items.map((item) => item.remoteId as string);
-      const { task } = await api.createTask(tool.slug, fileIds, values);
+      const options: TaskOptions = { ...values };
+      if (rotatable && items.some((item) => (item.rotation ?? 0) !== 0)) {
+        options.rotations = items.map((item) => item.rotation ?? 0);
+      }
+      const { task } = await api.createTask(tool.slug, fileIds, options);
       setPhase({ name: 'processing', task });
       window.scrollTo({ top: 0, behavior: 'smooth' });
       void watch(task.id);
@@ -334,6 +353,9 @@ export function ToolWorkspace({ tool, related }: { tool: Tool; related: Tool[] }
   const uploading = items.filter((item) => item.status === 'uploading').length;
   const failed = items.filter((item) => item.status === 'error').length;
   const totalBytes = ready.reduce((sum, item) => sum + item.file.size, 0);
+  const totalPages = ready.every((item) => item.pageCount)
+    ? ready.reduce((sum, item) => sum + (item.pageCount ?? 0), 0)
+    : 0;
 
   // FR-CORE-16: the main button explains why it cannot be used yet.
   const disabledReason =
@@ -350,7 +372,7 @@ export function ToolWorkspace({ tool, related }: { tool: Tool; related: Tool[] }
   const summary =
     items.length === 0
       ? 'No files yet'
-      : `${pluralize(items.length, 'file')} · ${formatBytes(totalBytes)} → ${copy.outputLabel}`;
+      : `${pluralize(items.length, 'file')}${totalPages > 0 ? ` · ${pluralize(totalPages, 'page')}` : ''} · ${formatBytes(totalBytes)} → ${copy.outputLabel}`;
 
   const usageLine = user ? (
     <>
@@ -523,7 +545,9 @@ export function ToolWorkspace({ tool, related }: { tool: Tool; related: Tool[] }
                 {uploading > 0
                   ? `Uploading ${pluralize(uploading, 'file')}…`
                   : limits.maxFiles > 1
-                    ? 'Drag to change the order. Files are combined from first to last.'
+                    ? rotatable
+                      ? 'Drag to change the order. Turn any image with its rotate buttons.'
+                      : 'Drag to change the order. Files are combined from first to last.'
                     : 'Ready when you are.'}
               </p>
             </div>
@@ -554,6 +578,8 @@ export function ToolWorkspace({ tool, related }: { tool: Tool; related: Tool[] }
               onRetry={retryItem}
               onMove={(from, to) => setItems((current) => move(current, from, to))}
               addLabel={`Add more ${copy.noun}`}
+              rotatable={rotatable}
+              onRotate={(key, rotation) => update(key, { rotation })}
             />
           </div>
           <p className="mt-6 text-sm text-ink-muted">{usageLine}</p>

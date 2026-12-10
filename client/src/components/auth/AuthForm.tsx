@@ -11,6 +11,7 @@ import { ApiError, api } from '@/lib/api';
 import { Button } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
 import { useSession } from '@/components/layout/SessionProvider';
+import { useTheme } from '@/components/layout/ThemeProvider';
 import { useToast } from '@/components/ui/Toast';
 import { cn } from '@/lib/cn';
 
@@ -99,6 +100,7 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
   const router = useRouter();
   const params = useSearchParams();
   const { setUser } = useSession();
+  const { preference } = useTheme();
   const { push } = useToast();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -128,9 +130,17 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
     }
     setSubmitting(true);
     try {
-      const { user } = register
+      let { user } = register
         ? await api.register(email.trim(), password, name.trim() || undefined)
         : await api.login(email.trim(), password);
+      // A new account keeps the look the visitor already chose as a guest.
+      if (register && preference !== 'system') {
+        const fallback = user;
+        user = await api
+          .updateAccount({ themePreference: preference })
+          .then((result) => result.user)
+          .catch(() => fallback);
+      }
       setUser(user);
       push({
         tone: 'success',

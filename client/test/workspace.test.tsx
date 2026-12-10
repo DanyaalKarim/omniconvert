@@ -1,20 +1,21 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToolWorkspace } from '@/components/tool/ToolWorkspace';
-import { ToastProvider } from '@/components/ui/Toast';
-import { SessionProvider } from '@/components/layout/SessionProvider';
 import { fileOf, toolBySlug } from './fixtures';
+import { renderApp } from './providers';
 
 const uploads: { resolve: (value: unknown) => void }[] = [];
-const createTask = vi.fn((..._args: unknown[]) => Promise.resolve({} as unknown));
-const deleteFile = vi.fn((_id: string) => Promise.resolve());
+const createTask = vi.fn<(...args: unknown[]) => Promise<unknown>>();
+const deleteFile = vi.fn<(id: string) => Promise<void>>(() => Promise.resolve());
 
 vi.mock('next/link', () => ({
   default: ({ href, children }: { href: string; children: React.ReactNode }) => (
     <a href={href}>{children}</a>
   ),
 }));
+
+vi.mock('@/lib/pdfPreview', () => ({ pdfThumbnail: () => Promise.resolve(null) }));
 
 vi.mock('@/lib/api', async (original) => {
   const actual = await original<typeof import('@/lib/api')>();
@@ -45,13 +46,7 @@ vi.mock('@/lib/api', async (original) => {
 });
 
 function renderMerge() {
-  return render(
-    <SessionProvider>
-      <ToastProvider>
-        <ToolWorkspace tool={toolBySlug('merge-pdf')} related={[]} />
-      </ToastProvider>
-    </SessionProvider>
-  );
+  return renderApp(<ToolWorkspace tool={toolBySlug('merge-pdf')} related={[]} />);
 }
 
 /** Completes uploads as they start (a guest's first upload runs alone, then the rest). */
@@ -90,7 +85,7 @@ describe('ToolWorkspace (Merge PDF)', () => {
     expect(screen.getByText('Wait for uploads to finish', { selector: 'p' })).toBeInTheDocument();
 
     await finishUploads();
-    expect(await screen.findByText(/2 files · 300 B → 1 PDF/)).toBeInTheDocument();
+    expect(await screen.findByText(/2 files · 4 pages · 300 B → 1 PDF/)).toBeInTheDocument();
     expect(action).not.toHaveAttribute('aria-disabled');
 
     await userEvent.click(screen.getByRole('button', { name: 'Sort A → Z' }));
@@ -124,5 +119,44 @@ describe('ToolWorkspace (Merge PDF)', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
     expect(screen.getByRole('heading', { name: '1 file selected' })).toBeInTheDocument();
     expect(deleteFile).not.toHaveBeenCalled();
+  });
+});
+
+describe('ToolWorkspace (Image to PDF)', () => {
+  beforeEach(() => {
+    uploads.length = 0;
+    createTask.mockReset();
+  });
+
+  it('turns images with their rotate buttons and sends one rotation per image (FR-T02-04)', async () => {
+    renderApp(<ToolWorkspace tool={toolBySlug('image-to-pdf')} related={[]} />);
+    await userEvent.upload(fileInput(), [
+      fileOf('a.jpg', 10, 'image/jpeg'),
+      fileOf('b.jpg', 10, 'image/jpeg'),
+    ]);
+    await finishUploads();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Rotate a.jpg right' }));
+    expect(screen.getByText('a.jpg turned 90° clockwise.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Rotate b.jpg left' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Rotate b.jpg right' }));
+    expect(screen.getByText('b.jpg is upright.')).toBeInTheDocument();
+
+    createTask.mockResolvedValue({ task: { id: 't2', status: 'queued', progress: 0 } });
+    await userEvent.click(screen.getByRole('button', { name: /Convert to PDF/ }));
+    expect(createTask).toHaveBeenCalledWith(
+      'image-to-pdf',
+      ['id-a.jpg', 'id-b.jpg'],
+      expect.objectContaining({ pageSize: 'a4', rotations: [90, 0] })
+    );
+  });
+
+  it('leaves rotations out when every image is upright', async () => {
+    renderApp(<ToolWorkspace tool={toolBySlug('image-to-pdf')} related={[]} />);
+    await userEvent.upload(fileInput(), [fileOf('c.png', 10, 'image/png')]);
+    await finishUploads();
+    createTask.mockResolvedValue({ task: { id: 't3', status: 'queued', progress: 0 } });
+    await userEvent.click(screen.getByRole('button', { name: /Convert to PDF/ }));
+    expect(createTask.mock.calls[0][2]).not.toHaveProperty('rotations');
   });
 });
