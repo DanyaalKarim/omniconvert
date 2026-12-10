@@ -42,8 +42,16 @@ jobs:
       - name: Format check
         run: npm run format:check
 
+      - name: Typecheck (client)
+        run: npm run typecheck
+
       - name: Test
         run: npm test
+
+      - name: Build (client)
+        run: npm run build:client
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
 
       - name: Dependency audit (production, high and critical)
         run: npm audit --omit=dev --audit-level=high

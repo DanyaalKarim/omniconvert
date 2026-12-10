@@ -5,7 +5,8 @@
   "description": "OmniConvert — premium online PDF and file-conversion platform",
   "workspaces": [
     "server",
-    "worker"
+    "worker",
+    "client"
   ],
   "engines": {
     "node": ">=20"
@@ -13,20 +14,26 @@
   "scripts": {
     "dev": "npm run dev -w server",
     "dev:worker": "npm run dev -w worker",
+    "dev:client": "npm run dev -w client",
+    "build:client": "npm run build -w client",
     "start": "npm run start -w server",
     "start:worker": "npm run start -w worker",
-    "lint": "eslint .",
+    "lint": "eslint . && npm run lint -w client",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "npm run test --workspaces --if-present",
-    "prepare": "husky"
+    "prepare": "husky",
+    "typecheck": "npm run typecheck -w client"
   },
   "lint-staged": {
     "*.{js,cjs,mjs}": [
-      "eslint --fix",
+      "eslint --fix --no-warn-ignored",
       "prettier --write"
     ],
-    "*.{json,yml,yaml}": [
+    "client/**/*.{ts,tsx}": [
+      "prettier --write"
+    ],
+    "*.{json,yml,yaml,css}": [
       "prettier --write"
     ]
   },
