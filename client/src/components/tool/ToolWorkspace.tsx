@@ -8,7 +8,8 @@ import Link from 'next/link';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowRight, CircleAlert, RotateCcw, Trash2 } from 'lucide-react';
 import type { Task, Tool, ToolLimits } from '@/lib/types';
-import { ApiError, api, uploadFile, type TaskOptions } from '@/lib/api';
+import { ApiError, api, uploadFile } from '@/lib/api';
+import { initialValues, optionProblems, optionsToSend } from '@/lib/options';
 import { pdfThumbnail } from '@/lib/pdfPreview';
 import { copyFor } from '@/lib/toolCopy';
 import {
@@ -56,9 +57,7 @@ export function ToolWorkspace({ tool, related }: { tool: Tool; related: Tool[] }
   const [limits, setLimits] = useState<ToolLimits>(tool.limits as ToolLimits);
   const [items, setItems] = useState<WorkspaceFile[]>([]);
   const [rejections, setRejections] = useState<Rejection[]>([]);
-  const [values, setValues] = useState<Record<string, string>>(() =>
-    Object.fromEntries(tool.options.map((option) => [option.key, option.default]))
-  );
+  const [values, setValues] = useState<Record<string, string>>(() => initialValues(tool));
   const [phase, setPhase] = useState<Phase>({ name: 'edit' });
   const rotatable = (tool.fileOptions ?? []).some((option) => option.key === 'rotations');
   const [startError, setStartError] = useState<string | null>(null);
@@ -281,11 +280,20 @@ export function ToolWorkspace({ tool, related }: { tool: Tool; related: Tool[] }
     setStartError(null);
     try {
       const fileIds = items.map((item) => item.remoteId as string);
-      const options: TaskOptions = { ...values };
+      const options = optionsToSend(tool, values);
       if (rotatable && items.some((item) => (item.rotation ?? 0) !== 0)) {
         options.rotations = items.map((item) => item.rotation ?? 0);
       }
       const { task } = await api.createTask(tool.slug, fileIds, options);
+      // Passwords are not kept once the task has them (FR-T07-04).
+      setValues((current) => {
+        const next = { ...current };
+        for (const option of tool.options) {
+          if (option.type === 'secret') next[option.key] = '';
+        }
+        for (const key of Object.keys(next)) if (key.endsWith('__confirm')) next[key] = '';
+        return next;
+      });
       setPhase({ name: 'processing', task });
       window.scrollTo({ top: 0, behavior: 'smooth' });
       void watch(task.id);
@@ -357,6 +365,13 @@ export function ToolWorkspace({ tool, related }: { tool: Tool; related: Tool[] }
     ? ready.reduce((sum, item) => sum + (item.pageCount ?? 0), 0)
     : 0;
 
+  const problems = optionProblems(tool, values);
+  const firstProblem = Object.values(problems)[0] ?? null;
+  const unchanged =
+    tool.requireChange && !items.some((item) => (item.rotation ?? 0) !== 0)
+      ? tool.requireChange.message
+      : null;
+
   // FR-CORE-16: the main button explains why it cannot be used yet.
   const disabledReason =
     items.length === 0
@@ -367,7 +382,7 @@ export function ToolWorkspace({ tool, related }: { tool: Tool; related: Tool[] }
           ? 'Wait for uploads to finish'
           : ready.length < limits.minFiles
             ? `Add at least ${limits.minFiles} ${limits.minFiles === 1 ? copy.nounOne : copy.noun}`
-            : null;
+            : (unchanged ?? firstProblem);
 
   const summary =
     items.length === 0
@@ -545,13 +560,14 @@ export function ToolWorkspace({ tool, related }: { tool: Tool; related: Tool[] }
                 {uploading > 0
                   ? `Uploading ${pluralize(uploading, 'file')}…`
                   : limits.maxFiles > 1
-                    ? rotatable
-                      ? 'Drag to change the order. Turn any image with its rotate buttons.'
-                      : 'Drag to change the order. Files are combined from first to last.'
-                    : 'Ready when you are.'}
+                    ? (copy.workspaceHint ??
+                      (rotatable
+                        ? 'Drag to change the order. Turn any image with its rotate buttons.'
+                        : 'Drag to change the order. Files are combined from first to last.'))
+                    : (copy.workspaceHint ?? 'Ready when you are.')}
               </p>
             </div>
-            {items.length > 1 && (
+            {items.length > 1 && copy.combines && (
               <Button
                 variant="ghost"
                 size="sm"
@@ -571,7 +587,7 @@ export function ToolWorkspace({ tool, related }: { tool: Tool; related: Tool[] }
           <div className="mt-6">
             <FileGrid
               items={items}
-              ordered={limits.maxFiles > 1}
+              ordered={Boolean(copy.combines) && limits.maxFiles > 1}
               canAddMore={canAddMore}
               onAdd={picker.open}
               onRemove={removeItem}
@@ -586,9 +602,9 @@ export function ToolWorkspace({ tool, related }: { tool: Tool; related: Tool[] }
         </section>
 
         <OptionsPanel
-          title={tool.name}
-          options={tool.options}
+          tool={tool}
           values={values}
+          problems={problems}
           onChange={(key, value) => setValues((current) => ({ ...current, [key]: value }))}
           summary={summary}
           note={

@@ -10,6 +10,28 @@ const { limitsFor } = require('../config/plans');
 const { HttpError } = require('../utils/httpError');
 const { sendSuccess } = require('../utils/respond');
 
+/** What the website needs to draw one option (choice, text or secret). */
+function describeOption(key, spec) {
+  const base = { key, type: spec.type, label: spec.label };
+  if (spec.type === 'choice') return { ...base, values: spec.values, default: spec.default };
+  if (spec.type === 'text') {
+    return {
+      ...base,
+      pattern: spec.pattern.source,
+      maxLength: spec.maxLength,
+      hint: spec.hint,
+      required: spec.required,
+      requiredWhen: spec.requiredWhen,
+    };
+  }
+  return {
+    ...base,
+    minLength: spec.minLength,
+    maxLength: spec.maxLength,
+    required: spec.required,
+  };
+}
+
 function describeTool(entry, tier) {
   const task = TASK_TOOLS[entry.slug];
   const available = Boolean(task);
@@ -42,13 +64,9 @@ function describeTool(entry, tier) {
         }))
       : [],
     options: available
-      ? Object.entries(task.options).map(([key, spec]) => ({
-          key,
-          label: spec.label,
-          values: spec.values,
-          default: spec.default,
-        }))
+      ? Object.entries(task.options).map(([key, spec]) => describeOption(key, spec))
       : [],
+    requireChange: available && task.requireChange ? { ...task.requireChange } : null,
     limits: available
       ? {
           minFiles: task.minFiles,

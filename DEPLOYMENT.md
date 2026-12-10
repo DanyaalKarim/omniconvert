@@ -55,7 +55,8 @@ Check each provider's current prices before you commit.
 - [ ] **Separate production database.** Create a new Neon branch or project for production, so
       testing never touches real users. Use its connection string with `sslmode=verify-full`.
 - [ ] **New production secrets.** Never reuse the values in your local `server/.env`. Render
-      generates `JWT_SECRET` and `GUEST_SESSION_SECRET` for you (see `render.yaml`).
+      generates `JWT_SECRET`, `GUEST_SESSION_SECRET` and `TASK_SECRET_KEY` for you (see
+      `render.yaml`).
 - [ ] **Security contact.** Add a real reporting address to the "Found a problem?" section of
       `client/src/app/security/page.tsx` (it currently says one will be published).
 
@@ -80,8 +81,9 @@ The repository contains `render.yaml`, a Render **Blueprint** that creates all t
    | `STORAGE_SECRET_ACCESS_KEY` |  ✓  |   ✓    | The **new** secret                                            |
    | `GOTENBERG_URL`             |  ✓  |   ✓    | `http://omniconvert-gotenberg:3000` (see step 5)              |
 
-   `NODE_ENV=production`, `TRUST_PROXY=1`, `JWT_SECRET` and `GUEST_SESSION_SECRET` are set by the
-   Blueprint itself.
+   `NODE_ENV=production`, `TRUST_PROXY=1`, `JWT_SECRET`, `GUEST_SESSION_SECRET` and
+   `TASK_SECRET_KEY` are set by the Blueprint itself. The worker copies `TASK_SECRET_KEY` from the
+   API: it opens the Protect/Unlock passwords the API seals into queue jobs, so both must match.
 
 4. Click **Apply**. The first build takes several minutes; Gotenberg is the slowest (about 1.5 GB).
 5. Open **omniconvert-gotenberg → Connect → Internal** and copy its internal address. If it is not
@@ -98,8 +100,8 @@ What happens on every deploy:
 - Render calls `GET /api/v1/health` and only switches traffic once it answers 200
   (database, storage and queue connected).
 
-Keep **one API instance** for now. Rate limits are counted in the API's memory, so several
-instances would each allow the full limit. Moving them to Redis is listed under v1 hardening.
+Sign-in and upload rate limits are counted in Redis (Phase 10), so several API instances share
+them. If Redis is unreachable they fail open, and the general per-instance limit still applies.
 
 ---
 
@@ -158,8 +160,9 @@ Run these in order after the first deploy. Use a private browser window.
 | Rotate `JWT_SECRET`      | Copy the current value into `JWT_SECRET_PREVIOUS`, then set a new `JWT_SECRET`. Existing sign-ins keep working until they expire (7 days); then remove `JWT_SECRET_PREVIOUS`. |
 | Rotate storage keys      | Create a new B2 key, update both services, redeploy, then delete the old key.            |
 | Database backups         | Neon keeps point-in-time history (length depends on the plan).                           |
-| Scale conversions        | Raise `WORKER_LIGHT_CONCURRENCY` / `WORKER_OFFICE_CONCURRENCY`, or the worker's plan.     |
-| Upstash usage            | Upstash console → Usage. An idle worker uses about 100,000 commands a month.              |
+| Scale conversions        | Raise `WORKER_LIGHT_CONCURRENCY` / `WORKER_HEAVY_CONCURRENCY` / `WORKER_OFFICE_CONCURRENCY`, or the worker's plan. Heavy jobs (Compress, PDF → JPG) use the most memory. |
+| Rotate `TASK_SECRET_KEY` | Change it on the API (the worker follows). Password tasks queued at that moment fail with "please try again". |
+| Upstash usage            | Upstash console → Usage. An idle worker (three queues) uses about 150,000 commands a month. |
 
 ---
 
@@ -181,7 +184,6 @@ Fixed in Phase 9:
 
 Accepted for the MVP, planned for v1:
 
-- Rate limits live in API memory (one instance only, see §2).
 - The website's script policy allows inline scripts, because Next.js streams page data that way.
   Moving to per-request nonces would make every page dynamic.
 - No password change or reset yet.
@@ -196,7 +198,8 @@ Railway runs the same three back-end services from this repository:
 2. **API service:** Build command `npm ci --omit=dev -w server`; Start command
    `npm run migrate:up -w server && npm start -w server`; Healthcheck path `/api/v1/health`;
    variables as in §2 plus `NODE_ENV=production`, `TRUST_PROXY=1`, and your own
-   `JWT_SECRET` / `GUEST_SESSION_SECRET`, generated with:
+   `JWT_SECRET` / `GUEST_SESSION_SECRET` / `TASK_SECRET_KEY` (three different values; the
+   worker needs the same `TASK_SECRET_KEY`), each generated with:
 
    ```powershell
    node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"

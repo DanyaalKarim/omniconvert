@@ -26,6 +26,7 @@ const REQUIRED_IN_PRODUCTION = [
   'STORAGE_SECRET_ACCESS_KEY',
   'REDIS_URL',
   'GOTENBERG_URL',
+  'TASK_SECRET_KEY',
 ];
 const MIN_SECRET_LENGTH = 32;
 
@@ -49,7 +50,12 @@ function loadConfig(env = process.env) {
     );
   }
 
-  for (const key of ['JWT_SECRET', 'GUEST_SESSION_SECRET', 'JWT_SECRET_PREVIOUS']) {
+  for (const key of [
+    'JWT_SECRET',
+    'GUEST_SESSION_SECRET',
+    'JWT_SECRET_PREVIOUS',
+    'TASK_SECRET_KEY',
+  ]) {
     if (isSet(env[key]) && env[key].length < MIN_SECRET_LENGTH) {
       throw new ConfigurationError(`${key} must be at least ${MIN_SECRET_LENGTH} characters long.`);
     }
@@ -71,6 +77,12 @@ function loadConfig(env = process.env) {
 
   if (env.JWT_SECRET === env.GUEST_SESSION_SECRET) {
     throw new ConfigurationError('JWT_SECRET and GUEST_SESSION_SECRET must be different values.');
+  }
+  if (
+    isSet(env.TASK_SECRET_KEY) &&
+    [env.JWT_SECRET, env.GUEST_SESSION_SECRET].includes(env.TASK_SECRET_KEY)
+  ) {
+    throw new ConfigurationError('TASK_SECRET_KEY must be different from the other secrets.');
   }
 
   const port = Number(env.PORT) || 3000;
@@ -102,6 +114,8 @@ function loadConfig(env = process.env) {
     }),
     redisUrl: env.REDIS_URL || null,
     gotenbergUrl: env.GOTENBERG_URL || null,
+    // Seals passwords for Protect / Unlock PDF on their way to the worker (utils/secretBox.js).
+    taskSecretKey: isSet(env.TASK_SECRET_KEY) ? env.TASK_SECRET_KEY : null,
     // Names only (never values) of later-phase variables still unset in development.
     notYetConfigured: isProduction ? [] : REQUIRED_IN_PRODUCTION.filter((key) => !isSet(env[key])),
   });

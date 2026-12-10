@@ -77,26 +77,65 @@ async function checkDailyAndConcurrentLimits(client, { owner, tier, ipHash }) {
 /**
  * Checks the options against the tool's list (config/tools.js) and fills in defaults.
  * Unknown options and unknown values are refused, so nothing unexpected reaches the worker.
+ * @returns {{ options: object, secrets: object }} `options` are stored with the task;
+ *   `secrets` (passwords) never are — they travel to the worker sealed in the queue job.
  */
 function normalizeOptions(tool, options = {}, fileCount = 0) {
-  const specs = TASK_TOOLS[tool].options;
-  const fileSpecs = TASK_TOOLS[tool].fileOptions ?? {};
+  const toolConfig = TASK_TOOLS[tool];
+  const specs = toolConfig.options;
+  const fileSpecs = toolConfig.fileOptions ?? {};
   const problems = [];
+  const problem = (key, message) => problems.push({ field: `options.${key}`, message });
   for (const key of Object.keys(options)) {
     if (!Object.hasOwn(specs, key) && !Object.hasOwn(fileSpecs, key))
-      problems.push({ field: `options.${key}`, message: 'Unknown option.' });
+      problem(key, 'Unknown option.');
   }
+
   const normalized = {};
-  for (const [key, spec] of Object.entries(specs)) {
-    const value = options[key] ?? spec.default;
-    if (!spec.values.includes(value)) {
-      problems.push({
-        field: `options.${key}`,
-        message: `Choose one of: ${spec.values.join(', ')}.`,
-      });
+  const secrets = {};
+  // Choices first: a text option may be required only for one choice (e.g. split mode).
+  const ordered = Object.entries(specs).sort(([, a], [, b]) =>
+    a.type === 'choice' && b.type !== 'choice' ? -1 : 0
+  );
+  for (const [key, spec] of ordered) {
+    const given = options[key];
+    if (spec.type === 'choice') {
+      const value = given ?? spec.default;
+      if (!spec.values.includes(value)) problem(key, `Choose one of: ${spec.values.join(', ')}.`);
+      normalized[key] = value;
+      continue;
     }
-    normalized[key] = value;
+
+    const value = typeof given === 'string' ? given.trim() : given;
+    const needed =
+      spec.required ||
+      (spec.requiredWhen && normalized[spec.requiredWhen.option] === spec.requiredWhen.value);
+    if (value === undefined || value === null || value === '') {
+      if (needed) problem(key, `${spec.label} is required.`);
+      continue;
+    }
+    if (typeof value !== 'string') {
+      problem(key, `${spec.label} must be text.`);
+      continue;
+    }
+
+    if (spec.type === 'text') {
+      if (value.length > spec.maxLength || !spec.pattern.test(value)) {
+        problem(key, spec.hint ?? `${spec.label} is not valid.`);
+      } else if (needed) {
+        normalized[key] = value.replace(/\s+/g, '');
+      }
+    } else if (spec.type === 'secret') {
+      // Passwords are taken as typed (spaces count), only their length is checked.
+      const raw = options[key];
+      if (raw.length < spec.minLength || raw.length > spec.maxLength) {
+        problem(key, `${spec.label} must be ${spec.minLength} to ${spec.maxLength} characters.`);
+      } else {
+        secrets[key] = raw;
+      }
+    }
   }
+
   // Per-file options: one value per file, in file order; stored only when something differs.
   for (const [key, spec] of Object.entries(fileSpecs)) {
     const list = options[key];
@@ -106,23 +145,42 @@ function normalizeOptions(tool, options = {}, fileCount = 0) {
       list.length !== fileCount ||
       !list.every((value) => spec.values.includes(value))
     ) {
-      problems.push({
-        field: `options.${key}`,
-        message: `Give one value per file, each one of: ${spec.values.join(', ')}.`,
-      });
+      problem(key, `Give one value per file, each one of: ${spec.values.join(', ')}.`);
       continue;
     }
     if (list.some((value) => value !== spec.default)) normalized[key] = list;
   }
+  if (
+    toolConfig.requireChange &&
+    problems.length === 0 &&
+    !normalized[toolConfig.requireChange.option]
+  ) {
+    problem(toolConfig.requireChange.option, toolConfig.requireChange.message);
+  }
+
   if (problems.length > 0) {
     throw new HttpError(400, 'VALIDATION_ERROR', 'Some options are not valid.', problems);
   }
-  return normalized;
+  return { options: normalized, secrets };
+}
+
+/**
+ * The highest page a set of page ranges asks for ("1-3,8-" → 8), so it can be checked against
+ * the document before the task is queued.
+ */
+function highestRequestedPage(ranges) {
+  return Math.max(
+    ...ranges
+      .split(',')
+      .flatMap((part) => part.split('-'))
+      .filter(Boolean)
+      .map(Number)
+  );
 }
 
 async function createTask({ db, owner, tier, ipHash, tool, fileIds, options }) {
   const toolConfig = TASK_TOOLS[tool];
-  const taskOptions = normalizeOptions(tool, options, fileIds.length);
+  const { options: taskOptions, secrets } = normalizeOptions(tool, options, fileIds.length);
   const limits = limitsFor(tier);
   const acceptedMime = new Set(UPLOAD_TOOLS[tool].accepts.map((key) => FILE_TYPES[key].mimeType));
   const maxFiles = limits.maxFilesPerTaskByTool[tool] ?? limits.maxFilesPerTask;
@@ -196,6 +254,19 @@ async function createTask({ db, owner, tier, ipHash, tool, fileIds, options }) {
       );
     }
 
+    // Page ranges must fit the document (T03), checked now rather than after queueing.
+    if (taskOptions.ranges && ordered[0].page_count) {
+      const highest = highestRequestedPage(taskOptions.ranges);
+      if (highest > ordered[0].page_count || highest < 1) {
+        throw new HttpError(400, 'VALIDATION_ERROR', 'Some options are not valid.', [
+          {
+            field: 'options.ranges',
+            message: `This PDF has ${ordered[0].page_count} pages. Use pages 1 to ${ordered[0].page_count}.`,
+          },
+        ]);
+      }
+    }
+
     const totalBytes = ordered.reduce((sum, file) => sum + Number(file.size_bytes), 0);
     if (totalBytes > limits.maxTaskBytes) {
       const allowedMb = Math.round(limits.maxTaskBytes / (1024 * 1024));
@@ -230,7 +301,7 @@ async function createTask({ db, owner, tier, ipHash, tool, fileIds, options }) {
       `INSERT INTO usage_events (${column}, tool, bytes_in) VALUES ($1, $2, $3) RETURNING id`,
       [owner.id, tool, totalBytes]
     );
-    return { task: task.rows[0], usageEventId: usage.rows[0].id };
+    return { task: task.rows[0], usageEventId: usage.rows[0].id, secrets };
   });
 }
 

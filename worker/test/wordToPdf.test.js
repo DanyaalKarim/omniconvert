@@ -5,29 +5,9 @@ import JSZip from 'jszip';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { createWordToPdf, CONVERSION_FIELDS } from '../src/processors/wordToPdf.js';
 import { makeDocx } from './fixtures/makeDocx.mjs';
-import { pdfWithFonts } from './helpers.mjs';
+import { pdfWithFonts, fakeGotenberg } from './helpers.mjs';
 
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-
-/** Stand-in for Gotenberg: answers with the given responses in turn and records the requests. */
-function fakeGotenberg(responses) {
-  const requests = [];
-  const fetchImpl = async (url, init) => {
-    const fields = {};
-    const files = [];
-    for (const [key, value] of init.body.entries()) {
-      if (typeof value === 'string') fields[key] = value;
-      else files.push({ field: key, name: value.name, size: value.size });
-    }
-    requests.push({ url, fields, files, signal: init.signal });
-    const next = responses[Math.min(requests.length - 1, responses.length - 1)];
-    if (next instanceof Error) throw next;
-    return typeof next === 'number'
-      ? new Response('engine error', { status: next })
-      : new Response(next, { status: 200, headers: { 'Content-Type': 'application/pdf' } });
-  };
-  return { fetchImpl, requests };
-}
 
 describe('Word to PDF (T12, CR-11)', () => {
   let workDir;

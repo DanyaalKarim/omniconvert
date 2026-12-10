@@ -32,3 +32,23 @@ export async function pdfWithFonts(pages, fonts) {
   }
   return Buffer.from(await pdf.save());
 }
+
+/** Stand-in for Gotenberg: answers with the given responses in turn and records the requests. */
+export function fakeGotenberg(responses) {
+  const requests = [];
+  const fetchImpl = async (url, init) => {
+    const fields = {};
+    const files = [];
+    for (const [key, value] of init.body.entries()) {
+      if (typeof value === 'string') fields[key] = value;
+      else files.push({ field: key, name: value.name, size: value.size });
+    }
+    requests.push({ url, fields, files, signal: init.signal });
+    const next = responses[Math.min(requests.length - 1, responses.length - 1)];
+    if (next instanceof Error) throw next;
+    return typeof next === 'number'
+      ? new Response('engine error', { status: next })
+      : new Response(next, { status: 200, headers: { 'Content-Type': 'application/pdf' } });
+  };
+  return { fetchImpl, requests };
+}

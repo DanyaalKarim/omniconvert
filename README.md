@@ -11,12 +11,15 @@ A professional full-stack PDF conversion platform (an I Love PDF clone) built wi
 | Database | PostgreSQL (Neon.tech) |
 | Auth | JWT + bcrypt |
 
-## MVP Features
+## Features
 
-- User authentication (register / login / logout, protected routes)
-- Merge PDF
-- Image → PDF
-- Personal conversion history dashboard
+- Accounts (register / login / logout) and guest use without an account
+- 11 working tools: Merge, Split, Compress, Rotate, Protect and Unlock PDF; PDF → JPG;
+  Image, Word, Excel and PowerPoint → PDF
+- Personal conversion history dashboard; files deleted automatically after 2 hours
+
+Engines (all inside the worker unless noted): pdf-lib, sharp, qpdf (WebAssembly), pdf.js with
+@napi-rs/canvas, and Gotenberg/LibreOffice in its own container for Office files.
 
 ## Project Structure
 
@@ -59,6 +62,9 @@ Requirements are governed by **OC-SRS-001 v1.1** (the single source of truth; se
 | 7 | Frontend core flow (upload → workspace → processing → result) | ✅ Done (PDF previews, per-image rotate) |
 | 8 | Accounts UI, dashboard & trust pages | ✅ Done (dashboard, account settings, security page) |
 | 9 | MVP hardening, QA & launch | ✅ Hardening done; launch follows [DEPLOYMENT.md](DEPLOYMENT.md) |
+| 10 | Redis-backed rate limits, light / heavy / office queues, sealed task passwords | ✅ Done |
+| 11 | Excel and PowerPoint → PDF (Gotenberg) with the fidelity check | 🟡 Built; tested against a Gotenberg stand-in, live check pending |
+| 12 | Split, Compress, PDF → JPG, Rotate, Protect, Unlock | ✅ Done |
 
 ## Getting Started
 

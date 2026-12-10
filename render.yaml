@@ -50,6 +50,9 @@ services:
         generateValue: true
       - key: GUEST_SESSION_SECRET
         generateValue: true
+      # Seals Protect/Unlock passwords inside queue jobs; the worker reads the same value.
+      - key: TASK_SECRET_KEY
+        generateValue: true
 
   - type: worker
     name: omniconvert-worker
@@ -76,6 +79,15 @@ services:
         sync: false
       - key: GOTENBERG_URL
         sync: false
+      # Must equal the API's key, so the worker can open sealed passwords.
+      - key: TASK_SECRET_KEY
+        fromService:
+          type: web
+          name: omniconvert-api
+          envVarKey: TASK_SECRET_KEY
+      # Compress PDF and PDF → JPG jobs run at the same time (memory-heavy; default 1).
+      - key: WORKER_HEAVY_CONCURRENCY
+        value: '1'
 
   - type: pserv
     name: omniconvert-gotenberg

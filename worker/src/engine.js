@@ -89,6 +89,10 @@ async function storeOutputs({ db, storage, task, outputs }) {
 /**
  * @returns {Promise<{status: 'success'|'failed'|'skipped', code?: string}>}
  */
+/**
+ * @param {object} [secrets] passwords opened from the queue job (never stored); given to the
+ *   processor next to the task's stored options
+ */
 async function processTask({
   db,
   storage,
@@ -96,6 +100,7 @@ async function processTask({
   taskId,
   logger,
   timeoutMs: timeoutOverride,
+  secrets = {},
 }) {
   const task = await claimTask(db, taskId);
   if (!task) return { status: 'skipped' }; // deleted, cancelled or already finished
@@ -130,7 +135,7 @@ async function processTask({
     const result = await withTimeout(
       processor({
         inputs,
-        options: task.options,
+        options: { ...task.options, ...secrets },
         workDir,
         onProgress: setProgress,
         signal: controller.signal,

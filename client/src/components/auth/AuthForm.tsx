@@ -5,96 +5,16 @@
  */
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useId, useState, type FormEvent } from 'react';
-import { Eye, EyeOff } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
 import { ApiError, api } from '@/lib/api';
 import { Button } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
+import { TextField } from '@/components/ui/TextField';
 import { useSession } from '@/components/layout/SessionProvider';
 import { useTheme } from '@/components/layout/ThemeProvider';
 import { useToast } from '@/components/ui/Toast';
-import { cn } from '@/lib/cn';
 
 type Errors = Partial<Record<'name' | 'email' | 'password', string>>;
-
-function Field({
-  label,
-  type,
-  name,
-  autoComplete,
-  error,
-  hint,
-  optional,
-  value,
-  onChange,
-}: {
-  label: string;
-  type: string;
-  name: string;
-  autoComplete: string;
-  error?: string;
-  hint?: string;
-  optional?: boolean;
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  const id = useId();
-  const [visible, setVisible] = useState(false);
-  const isPassword = type === 'password';
-  const describedBy = [error && `${id}-error`, hint && `${id}-hint`].filter(Boolean).join(' ');
-  return (
-    <div>
-      <label htmlFor={id} className="type-label text-ink">
-        {label}
-        {optional && <span className="ml-1 font-normal text-ink-subtle">(optional)</span>}
-      </label>
-      <div className="relative mt-1.5">
-        <input
-          id={id}
-          name={name}
-          type={isPassword && visible ? 'text' : type}
-          autoComplete={autoComplete}
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={describedBy || undefined}
-          className={cn(
-            'h-12 w-full rounded-sm border bg-surface px-4 text-base text-ink placeholder:text-ink-subtle focus:ring-4 focus:outline-none dark:bg-sunken',
-            isPassword && 'pr-12',
-            error
-              ? 'border-danger-fg focus:ring-danger-bg'
-              : 'border-line-strong focus:border-action focus:ring-primary-200 dark:focus:ring-primary-500/25'
-          )}
-        />
-        {isPassword && (
-          <button
-            type="button"
-            onClick={() => setVisible((current) => !current)}
-            aria-label={visible ? 'Hide password' : 'Show password'}
-            aria-pressed={visible}
-            className="absolute top-1/2 right-1 grid size-10 -translate-y-1/2 place-items-center rounded-sm text-ink-subtle hover:text-ink"
-          >
-            {visible ? (
-              <EyeOff aria-hidden="true" size={18} />
-            ) : (
-              <Eye aria-hidden="true" size={18} />
-            )}
-          </button>
-        )}
-      </div>
-      {hint && !error && (
-        <p id={`${id}-hint`} className="mt-1.5 type-caption text-ink-subtle">
-          {hint}
-        </p>
-      )}
-      {error && (
-        <p id={`${id}-error`} className="mt-1.5 text-sm text-danger-fg">
-          {error}
-        </p>
-      )}
-    </div>
-  );
-}
 
 export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
   const router = useRouter();
@@ -181,7 +101,7 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
       <form noValidate onSubmit={onSubmit} className="mt-8 space-y-5">
         {formError && <Callout tone="danger" role="alert" title={formError} />}
         {register && (
-          <Field
+          <TextField
             label="Name"
             type="text"
             name="name"
@@ -192,7 +112,7 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
             error={errors.name}
           />
         )}
-        <Field
+        <TextField
           label="Email"
           type="email"
           name="email"
@@ -201,7 +121,7 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
           onChange={setEmail}
           error={errors.email}
         />
-        <Field
+        <TextField
           label="Password"
           type="password"
           name="password"

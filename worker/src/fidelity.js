@@ -1,6 +1,6 @@
 /**
  * worker/src/fidelity.js
- * Word → PDF fidelity gate (SRS FR-T12-03, FR-T12-04, CR-11).
+ * Office → PDF fidelity gate (SRS FR-T12-03, FR-T12-04, CR-11; FR-T13-02, FR-T14-03).
  *   Before: read what the document itself says — page count (as last saved by Word or
  *           LibreOffice) and the fonts its text actually asks for.
  *   After:  read the PDF — real page count and the fonts embedded.
@@ -132,6 +132,64 @@ function inspectRtf(buffer) {
   return { expectedPages: pages ? Number(pages[1]) : null, requestedFonts: [...new Set(fonts)] };
 }
 
+/** The theme's heading and body fonts (Office themes name them for Latin text). */
+function themeFonts(theme) {
+  return ['majorFont', 'minorFont']
+    .map(
+      (which) => theme.match(new RegExp(`<a:${which}>[\\s\\S]*?<a:latin typeface="([^"]+)"`))?.[1]
+    )
+    .filter(Boolean)
+    .map(decodeXml);
+}
+
+/**
+ * PPTX: one page per visible slide (LibreOffice leaves hidden slides out), from
+ * docProps/app.xml; fonts from the theme and the text runs of the slides.
+ */
+async function inspectPptx(buffer) {
+  const zip = await JSZip.loadAsync(buffer);
+  const app = (await readPart(zip, 'docProps/app.xml')) ?? '';
+  const slides = app.match(/<Slides>(\d+)<\/Slides>/);
+  const hidden = Number(app.match(/<HiddenSlides>(\d+)<\/HiddenSlides>/)?.[1] ?? 0);
+  const fonts = new Set(themeFonts((await readPart(zip, 'ppt/theme/theme1.xml')) ?? ''));
+  for (const name of Object.keys(zip.files)) {
+    if (!/^ppt\/slides\/slide\d+\.xml$/.test(name)) continue;
+    const slide = (await readPart(zip, name)) ?? '';
+    for (const font of attrs(slide, /<a:latin typeface="([^"+][^"]*)"/g))
+      fonts.add(decodeXml(font));
+  }
+  return {
+    expectedPages: slides ? Number(slides[1]) - hidden : null,
+    requestedFonts: [...fonts],
+  };
+}
+
+/** XLSX: pages depend on print settings, so only the fonts are checked (xl/styles.xml). */
+async function inspectXlsx(buffer) {
+  const zip = await JSZip.loadAsync(buffer);
+  const styles = (await readPart(zip, 'xl/styles.xml')) ?? '';
+  const fonts = attrs(styles, /<font\b[\s\S]*?<name val="([^"]+)"/g).map(decodeXml);
+  return { expectedPages: null, requestedFonts: [...new Set(fonts)] };
+}
+
+/**
+ * ODP: one page per draw:page (a hidden page shows up as a page-count warning); ODS: fonts
+ * only. Fonts from the declared font faces.
+ */
+async function inspectOpenDocument(buffer, type) {
+  const zip = await JSZip.loadAsync(buffer);
+  const content = (await readPart(zip, 'content.xml')) ?? '';
+  const fonts = attrs(content, /<style:font-face\b[^>]*svg:font-family="([^"]+)"/g).map((name) =>
+    decodeXml(name).replace(/^'|'$/g, '')
+  );
+  let expectedPages = null;
+  if (type === 'odp') {
+    const pages = content.match(/<draw:page\b[^>]*>/g) ?? [];
+    expectedPages = pages.length > 0 ? pages.length : null;
+  }
+  return { expectedPages, requestedFonts: [...new Set(fonts)] };
+}
+
 /** What the source document expects. Never throws: an unreadable part just means "unknown". */
 async function inspectDocument(filePath, type) {
   try {
@@ -139,6 +197,9 @@ async function inspectDocument(filePath, type) {
     if (type === 'docx') return await inspectDocx(buffer);
     if (type === 'odt') return await inspectOdt(buffer);
     if (type === 'rtf') return inspectRtf(buffer);
+    if (type === 'pptx') return await inspectPptx(buffer);
+    if (type === 'xlsx') return await inspectXlsx(buffer);
+    if (type === 'ods' || type === 'odp') return await inspectOpenDocument(buffer, type);
   } catch {
     // fall through: LibreOffice may still convert it, and its own errors are reported then
   }

@@ -37,6 +37,7 @@ describe('loadConfig (FR-SYS-03 / FR-SYS-04)', () => {
       STORAGE_SECRET_ACCESS_KEY: 's',
       REDIS_URL: 'rediss://example.com:6379',
       GOTENBERG_URL: 'http://gotenberg:3000',
+      TASK_SECRET_KEY: 'z'.repeat(32),
     };
     expect(() => loadConfig(production)).toThrow(/https:\/\/ in production/);
     expect(loadConfig({ ...production, CLIENT_URL: 'https://omniconvert.app' }).isProduction).toBe(
@@ -44,9 +45,15 @@ describe('loadConfig (FR-SYS-03 / FR-SYS-04)', () => {
     );
   });
 
-  it('requires storage, Redis and Gotenberg in production', () => {
+  it('requires storage, Redis, Gotenberg and the task secret key in production', () => {
     expect(() => loadConfig({ ...base, NODE_ENV: 'production' })).toThrow(
-      /STORAGE_ENDPOINT.*REDIS_URL.*GOTENBERG_URL/
+      /STORAGE_ENDPOINT.*REDIS_URL.*GOTENBERG_URL.*TASK_SECRET_KEY/
+    );
+  });
+
+  it('refuses a task secret key that repeats another secret', () => {
+    expect(() => loadConfig({ ...base, TASK_SECRET_KEY: base.JWT_SECRET })).toThrow(
+      /TASK_SECRET_KEY must be different/
     );
   });
 });

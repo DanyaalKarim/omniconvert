@@ -5,6 +5,7 @@
  */
 
 const { HttpError } = require('../utils/httpError');
+const { seal } = require('../utils/secretBox');
 const { sendSuccess } = require('../utils/respond');
 const { ownerOf } = require('../services/fileService');
 const { hashIp } = require('../services/guestService');
@@ -69,6 +70,17 @@ function createTaskController({ db, storage, queue, config }) {
   async function create(req, res) {
     requireServices();
     const tool = req.params.slug;
+    const secretKeys = Object.entries(TASK_TOOLS[tool].options)
+      .filter(([, spec]) => spec.type === 'secret')
+      .map(([key]) => key);
+    // Passwords can only travel sealed; without the key, refuse before anything is recorded.
+    if (secretKeys.some((key) => req.body.options?.[key]) && !config.taskSecretKey) {
+      throw new HttpError(
+        503,
+        'SECRETS_NOT_CONFIGURED',
+        'Password tools are not available right now. Please try again later.'
+      );
+    }
     const tier = req.user ? req.user.plan : 'guest';
     const created = await createTask({
       db,
@@ -81,8 +93,10 @@ function createTaskController({ db, storage, queue, config }) {
     });
 
     try {
+      const hasSecrets = Object.keys(created.secrets).length > 0;
       await queue.enqueueTask(TASK_TOOLS[tool].queue, created.task.id, {
         priority: tier === 'premium' ? 1 : 10, // §3.9.1: Premium gets the priority queue
+        sealedSecrets: hasSecrets ? seal(created.secrets, config.taskSecretKey) : undefined,
       });
     } catch (err) {
       req.log?.error({ taskId: created.task.id, err: err.message }, 'enqueue failed');

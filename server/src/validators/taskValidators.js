@@ -12,7 +12,9 @@ const createTaskSchema = z.object({
     .array(z.uuid('Each file ID must be a valid ID.'), 'fileIds must be a list of file IDs.')
     .min(1, 'Add at least one file.')
     .max(200, 'Too many files.'),
-  // Per-tool options; Merge PDF has none in the MVP. Passwords never belong here.
+  // Per-tool options, checked in detail against the tool's config (taskService). A password
+  // (Protect/Unlock) is accepted only where the tool declares one: it is moved into the sealed
+  // queue job and never stored (the history table refuses it as well).
   // A list holds one value per file (e.g. rotations); the tool's config checks each value.
   options: z
     .record(
@@ -25,7 +27,6 @@ const createTaskSchema = z.object({
       ])
     )
     .refine((value) => Object.keys(value).length <= 20, 'Too many options.')
-    .refine((value) => !Object.hasOwn(value, 'password'), 'Passwords are not accepted here.')
     .default({}),
 });
 

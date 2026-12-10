@@ -32,14 +32,24 @@ const { notFound, errorHandler } = require('./middleware/errorHandler');
  *                                  without it
  * @param {object} [deps.checks]    Health checks
  * @param {object} [deps.rateLimits] Overrides, e.g. { authPerMinute } (tests)
+ * @param {object} [deps.rateLimitRedis] Redis for shared auth/upload limits (memory without it)
  * @param {(app: express.Express, helpers: object) => void} [deps.extendRoutes] Test hook
  */
-function createApp({ config, db, storage, queue, checks = {}, rateLimits = {}, extendRoutes }) {
+function createApp({
+  config,
+  db,
+  storage,
+  queue,
+  checks = {},
+  rateLimits = {},
+  rateLimitRedis,
+  extendRoutes,
+}) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', config.trustProxy ?? 0);
 
-  const limiters = createRateLimiters(rateLimits);
+  const limiters = createRateLimiters(rateLimits, { redis: rateLimitRedis });
 
   app.use(requestLogger);
   // SRS NFR-SEC-02. The API only returns JSON, so its pages may load nothing and be framed nowhere.
