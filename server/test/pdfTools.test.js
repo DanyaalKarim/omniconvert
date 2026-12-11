@@ -176,4 +176,76 @@ describe.skipIf(!testDatabaseUrl)('Office and PDF tools API (Phases 11–12)', (
     expect(jpg.status).toBe(202);
     expect(queue.jobs.at(-1).queueKey).toBe('heavy');
   });
+
+  it('Organize PDF: checks pages exist before queueing, then shows the tool’s report', async () => {
+    const agent = request.agent(app);
+    const id = await upload(agent, 'organize-pdf');
+    const outside = await start(agent, 'organize-pdf', [id], { pages: [{ source: 9 }] });
+    expect(outside.status).toBe(400);
+    expect(outside.body.error.details[0]).toEqual({
+      field: 'options.pages',
+      message: 'This PDF has 5 pages; page 9 does not exist.',
+    });
+
+    const res = await start(agent, 'organize-pdf', [id], {
+      pages: [{ source: 5, rotate: 90 }, { source: 1 }],
+    });
+    expect(res.status).toBe(202);
+    expect(queue.jobs.at(-1).queueKey).toBe('light');
+    await processTask({
+      db: database.pool,
+      storage,
+      processors: PROCESSORS,
+      taskId: res.body.task.id,
+    });
+    const done = await agent.get(`/api/v1/tasks/${res.body.task.id}`);
+    expect(done.body.task.status).toBe('success');
+    expect(done.body.task.notes).toEqual([
+      { code: 'TOOL_REPORT', message: '2 pages in the new file, 3 removed.' },
+    ]);
+  });
+
+  it('PDF → Word: always says the conversion is best effort (FR-T18-03)', async () => {
+    const agent = request.agent(app);
+    const res = await start(agent, 'pdf-to-word', [await upload(agent, 'pdf-to-word')], {});
+    expect(res.status).toBe(202);
+    expect(queue.jobs.at(-1).queueKey).toBe('heavy');
+    await processTask({
+      db: database.pool,
+      storage,
+      processors: PROCESSORS,
+      taskId: res.body.task.id,
+    });
+    const done = await agent.get(`/api/v1/tasks/${res.body.task.id}`);
+    expect(done.body.task.status).toBe('success');
+    expect(done.body.task.notes[0]).toMatchObject({
+      code: 'BEST_EFFORT',
+      message: expect.stringMatching(/^This is a best-effort conversion/),
+    });
+  });
+
+  it('OCR: its "pages" choice is not mistaken for a page list (Premium)', async () => {
+    const agent = request.agent(app);
+    const email = `ocr-${Date.now()}@example.test`;
+    const registered = await agent
+      .post('/api/v1/auth/register')
+      .set('Origin', baseConfig.clientUrl)
+      .send({ email, password: 'ocr-test-Passw0rd!' });
+    expect(registered.status).toBe(201);
+    await database.pool.query(`UPDATE users SET plan = 'premium' WHERE email = $1`, [email]);
+    const res = await start(agent, 'ocr-pdf', [await upload(agent, 'ocr-pdf')], { pages: 'all' });
+    expect(res.status).toBe(202);
+  });
+
+  it('Repair PDF: accepts a damaged file that other tools refuse', async () => {
+    const agent = request.agent(app);
+    const damaged = Buffer.from('%PDF-1.7\n1 0 obj << /Type /Catalog >>\ntrailer << >>\n%%EOF');
+    const refused = await agent
+      .post('/api/v1/files')
+      .field('tool', 'split-pdf')
+      .attach('file', damaged, 'broken.pdf');
+    expect(refused.status).toBe(400);
+    expect(refused.body.error.code).toBe('FILE_DAMAGED');
+    await upload(agent, 'repair-pdf', damaged, 'broken.pdf');
+  });
 });

@@ -15,6 +15,21 @@ const OFFICE_SINGLE = Object.freeze({
   'powerpoint-to-pdf': 1,
 });
 
+// Tools whose settings belong to one document (marked areas, page order, form answers…), and
+// Compare, which always takes exactly two files: the same on every plan.
+const ONE_DOCUMENT = Object.freeze({
+  'split-pdf': 1,
+  'organize-pdf': 1,
+  'page-numbers': 1,
+  'watermark-pdf': 1,
+  'repair-pdf': 1,
+  'crop-pdf': 1,
+  'edit-pdf': 1,
+  'pdf-forms': 1,
+  'redact-pdf': 1,
+  'compare-pdf': 2,
+});
+
 const PLAN_LIMITS = Object.freeze({
   guest: Object.freeze({
     maxFileBytes: 25 * MB,
@@ -22,7 +37,8 @@ const PLAN_LIMITS = Object.freeze({
     maxFilesPerTask: 20,
     maxFilesPerTaskByTool: Object.freeze({
       'image-to-pdf': 30,
-      'split-pdf': 1,
+      'scan-to-pdf': 30,
+      ...ONE_DOCUMENT,
       ...OFFICE_SINGLE,
     }),
     tasksPer24h: 10,
@@ -35,7 +51,7 @@ const PLAN_LIMITS = Object.freeze({
     maxFileBytes: 50 * MB,
     maxTaskBytes: 200 * MB,
     maxFilesPerTask: 30,
-    maxFilesPerTaskByTool: Object.freeze({ 'split-pdf': 1, ...OFFICE_SINGLE }),
+    maxFilesPerTaskByTool: Object.freeze({ ...ONE_DOCUMENT, ...OFFICE_SINGLE }),
     tasksPer24h: 30,
     concurrentTasks: 2,
     processingTimeoutSeconds: 120,
@@ -46,7 +62,7 @@ const PLAN_LIMITS = Object.freeze({
     maxFileBytes: 500 * MB,
     maxTaskBytes: 2048 * MB,
     maxFilesPerTask: 200,
-    maxFilesPerTaskByTool: Object.freeze({ 'split-pdf': 1 }),
+    maxFilesPerTaskByTool: Object.freeze({ ...ONE_DOCUMENT }),
     tasksPer24h: 1000, // "unlimited", fair use
     concurrentTasks: 5,
     processingTimeoutSeconds: 600,

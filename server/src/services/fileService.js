@@ -36,7 +36,7 @@ const rejectFile = (status, code, message, fileName) =>
   new HttpError(status, code, message, [{ file: fileName, reason: message }]);
 
 /** Page count and encryption for PDFs; 1 page for images; null where unknown until conversion. */
-async function inspect(type, filePath, sizeBytes, fileName) {
+async function inspect(type, filePath, sizeBytes, fileName, tool) {
   if (['jpg', 'png', 'webp'].includes(type)) return { pageCount: 1 };
   if (type !== 'pdf' || sizeBytes > PAGE_COUNT_MAX_BYTES) return { pageCount: null };
 
@@ -48,6 +48,8 @@ async function inspect(type, filePath, sizeBytes, fileName) {
     });
     return { pageCount: pdf.getPageCount(), encrypted: pdf.isEncrypted };
   } catch {
+    // Repair PDF exists for exactly these files: accept them and let qpdf try.
+    if (tool === 'repair-pdf') return { pageCount: null };
     throw rejectFile(400, 'FILE_DAMAGED', 'This PDF appears to be damaged.', fileName);
   }
 }
@@ -86,7 +88,7 @@ async function storeUpload({ db, storage, owner, tool, tempFile }) {
     );
   }
 
-  const details = await inspect(type, filePath, sizeBytes, fileName);
+  const details = await inspect(type, filePath, sizeBytes, fileName, tool);
   const sha256 = await sha256OfFile(filePath);
   const id = crypto.randomUUID();
   const objectKey = `uploads/${crypto.randomUUID()}`; // FR-STO-10: no names or user IDs

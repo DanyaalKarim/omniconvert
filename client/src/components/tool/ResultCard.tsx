@@ -10,7 +10,9 @@ import {
   Download,
   FileArchive,
   FileImage,
+  FileSpreadsheet,
   FileText,
+  Presentation,
   RotateCcw,
   Timer,
   Trash2,
@@ -43,7 +45,43 @@ const KINDS = {
     Icon: FileText,
     tint: 'bg-[#fdecec] text-[#c0262d] dark:bg-danger-bg dark:text-danger-fg',
   },
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': {
+    label: 'Word',
+    Icon: FileText,
+    tint: 'bg-[#e8f0fd] text-[#1f4fb0] dark:bg-info-bg dark:text-info-fg',
+  },
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': {
+    label: 'Excel',
+    Icon: FileSpreadsheet,
+    tint: 'bg-[#e6f6ec] text-[#16733e] dark:bg-success-bg dark:text-success-fg',
+  },
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': {
+    label: 'PowerPoint',
+    Icon: Presentation,
+    tint: 'bg-[#fdeee6] text-[#b5481a] dark:bg-warning-bg dark:text-warning-fg',
+  },
+  'text/markdown': {
+    label: 'Markdown',
+    Icon: FileText,
+    tint: 'bg-sunken text-ink dark:bg-sunken dark:text-ink',
+  },
 } as const;
+
+const NOTE_TITLES: Record<string, string> = {
+  BEST_EFFORT: 'Best-effort conversion',
+  TOOL_REPORT: 'What we did',
+};
+
+/** Notes with the same code are shown together, as one list. */
+function groupNotes(notes: Task['notes']) {
+  const groups: { code: string; notes: Task['notes'] }[] = [];
+  for (const note of notes) {
+    const group = groups.find((candidate) => candidate.code === note.code);
+    if (group) group.notes.push(note);
+    else groups.push({ code: note.code, notes: [note] });
+  }
+  return groups;
+}
 
 /** "4.2 MB → 1.1 MB, 74 % smaller" for Compress PDF (FR-T04-02). */
 function savingsLine(task: Task): { text: string; saved: boolean } | null {
@@ -183,16 +221,30 @@ export function ResultCard({
 
         {task.notes.length > 0 && (
           <div className="mt-8 space-y-3 text-left">
-            {task.notes.map((note) => (
-              <Callout key={note.code} tone="info" title="Good to know">
-                {note.message}
-                {note.fonts && note.fonts.length > 0 && (
-                  <ul className="mt-2 list-disc pl-5">
-                    {note.fonts.map((font) => (
-                      <li key={font.requested}>
-                        {font.requested} → {font.replacement ?? 'a similar font'}
-                      </li>
+            {groupNotes(task.notes).map((group) => (
+              <Callout
+                key={group.code}
+                tone={group.code === 'BEST_EFFORT' ? 'warning' : 'info'}
+                title={NOTE_TITLES[group.code] ?? 'Good to know'}
+              >
+                {group.notes.length === 1 ? (
+                  group.notes[0].message
+                ) : (
+                  <ul className="list-disc space-y-1 pl-5">
+                    {group.notes.map((note, index) => (
+                      <li key={index}>{note.message}</li>
                     ))}
+                  </ul>
+                )}
+                {group.notes.flatMap((note) => note.fonts ?? []).length > 0 && (
+                  <ul className="mt-2 list-disc pl-5">
+                    {group.notes
+                      .flatMap((note) => note.fonts ?? [])
+                      .map((font) => (
+                        <li key={font.requested}>
+                          {font.requested} → {font.replacement ?? 'a similar font'}
+                        </li>
+                      ))}
                   </ul>
                 )}
               </Callout>

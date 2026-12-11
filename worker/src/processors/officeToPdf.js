@@ -87,9 +87,14 @@ function sleep(ms, signal) {
   });
 }
 
-/** Sends one document to Gotenberg and writes the PDF to `outputPath`. */
+/**
+ * Sends one document to a Gotenberg route and writes the PDF to `outputPath`. Retries when the
+ * engine is busy or restarting; a document it cannot read fails at once.
+ */
 async function convertOne({
   gotenbergUrl,
+  route = '/forms/libreoffice/convert',
+  fileName,
   input,
   extension,
   fields,
@@ -101,12 +106,12 @@ async function convertOne({
 }) {
   for (let attempt = 0; ; attempt += 1) {
     const form = new FormData();
-    form.append('files', await fs.openAsBlob(input.path), `document.${extension}`);
+    form.append('files', await fs.openAsBlob(input.path), fileName ?? `document.${extension}`);
     for (const [field, value] of Object.entries(fields)) form.append(field, value);
 
     let response;
     try {
-      response = await fetchImpl(`${gotenbergUrl}/forms/libreoffice/convert`, {
+      response = await fetchImpl(`${gotenbergUrl}${route}`, {
         method: 'POST',
         body: form,
         signal,
@@ -204,4 +209,12 @@ function createOfficeToPdf(
   };
 }
 
-module.exports = { createOfficeToPdf, CONVERSION_FIELDS, KINDS };
+module.exports = {
+  createOfficeToPdf,
+  convertOne,
+  unavailable,
+  unreadable,
+  CONVERSION_FIELDS,
+  KINDS,
+  RETRY_DELAYS_MS,
+};

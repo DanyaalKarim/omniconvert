@@ -6,6 +6,29 @@ const apiOrigin = new URL(process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:5
 const sentryOrigin = process.env.NEXT_PUBLIC_SENTRY_DSN
   ? new URL(process.env.NEXT_PUBLIC_SENTRY_DSN).origin
   : '';
+// Cloud import (Phase 18): Google Drive and Dropbox are allowed only when their keys are set.
+const drive = Boolean(
+  process.env.NEXT_PUBLIC_GOOGLE_PICKER_API_KEY && process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID
+);
+const dropbox = Boolean(process.env.NEXT_PUBLIC_DROPBOX_APP_KEY);
+const cloud = {
+  script: [
+    ...(drive ? ['https://apis.google.com', 'https://accounts.google.com'] : []),
+    ...(dropbox ? ['https://www.dropbox.com'] : []),
+  ],
+  connect: [
+    ...(drive ? ['https://www.googleapis.com', 'https://content.googleapis.com'] : []),
+    ...(dropbox ? ['https://*.dropboxusercontent.com', 'https://www.dropbox.com'] : []),
+  ],
+  frame: [
+    ...(drive
+      ? ['https://docs.google.com', 'https://accounts.google.com', 'https://content.googleapis.com']
+      : []),
+    ...(dropbox ? ['https://www.dropbox.com'] : []),
+  ],
+};
+const extra = (list: string[]) => (list.length ? ` ${list.join(' ')}` : '');
+
 // Deployed behind https (the API address tells us): upgrade stray http requests and pin https.
 const httpsOnly = apiOrigin.startsWith('https:');
 
@@ -17,11 +40,12 @@ const httpsOnly = apiOrigin.startsWith('https:');
  */
 const csp = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''}`,
+  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''}${extra(cloud.script)}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' blob: data:",
   "font-src 'self'",
-  `connect-src 'self' ${apiOrigin}${sentryOrigin ? ` ${sentryOrigin}` : ''}${isDev ? ' ws: wss:' : ''}`,
+  `connect-src 'self' ${apiOrigin}${sentryOrigin ? ` ${sentryOrigin}` : ''}${extra(cloud.connect)}${isDev ? ' ws: wss:' : ''}`,
+  ...(cloud.frame.length ? [`frame-src${extra(cloud.frame)}`] : []),
   "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'self'",

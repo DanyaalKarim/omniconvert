@@ -134,7 +134,23 @@ function detectFromBytes(head, tail, streamNames = []) {
     if (tail.includes('xl/workbook.xml')) return 'xlsx';
     if (tail.includes('ppt/presentation.xml')) return 'pptx';
   }
+  if (looksLikeHtml(head)) return 'html';
   return null;
+}
+
+/**
+ * HTML (T15): text with no NUL bytes whose start, after a byte-order mark, spaces and comments,
+ * is a doctype or an <html>, <head> or <body> tag. Binary files never pass.
+ */
+function looksLikeHtml(head) {
+  const sample = head.subarray(0, 4096);
+  if (sample.includes(0)) return false;
+  const text = sample
+    .toString('utf8')
+    .replace(/^\uFEFF/, '')
+    .replace(/^(\s|<!--[\s\S]*?-->)+/, '')
+    .toLowerCase();
+  return /^<(!doctype html|html[\s>]|head[\s>]|body[\s>])/.test(text);
 }
 
 async function detectFileType(filePath) {

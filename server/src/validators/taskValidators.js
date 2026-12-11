@@ -16,14 +16,17 @@ const createTaskSchema = z.object({
   // (Protect/Unlock) is accepted only where the tool declares one: it is moved into the sealed
   // queue job and never stored (the history table refuses it as well).
   // A list holds one value per file (e.g. rotations); the tool's config checks each value.
+  // Settings made in the website's editors (areas, placed text, page order, form answers,
+  // workflow steps) are lists or objects: their exact shape is checked by config/structured.js.
   options: z
     .record(
-      z.string(),
+      z.string().max(40),
       z.union([
-        z.string().max(200),
+        z.string().max(2000),
         z.number(),
         z.boolean(),
-        z.array(z.union([z.string().max(200), z.number()])).max(200),
+        z.array(z.unknown()).max(10000),
+        z.record(z.string(), z.unknown()),
       ])
     )
     .refine((value) => Object.keys(value).length <= 20, 'Too many options.')

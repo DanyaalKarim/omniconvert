@@ -41,7 +41,24 @@ export interface SecretOption {
   required: boolean;
 }
 
-export type ToolOption = ChoiceOption | TextOption | SecretOption;
+/** Settings made on the page in an editor: areas, text placed on pages, page order… */
+export interface StructuredOption {
+  type: 'structured';
+  key: string;
+  label: string;
+  editor: 'edit' | 'redact' | 'crop' | 'pages' | 'form' | 'workflow';
+  required: boolean;
+}
+
+export type ToolOption = ChoiceOption | TextOption | SecretOption | StructuredOption;
+
+/** A tool a workflow may use (T29), where it may stand, and its own options. */
+export interface WorkflowStepTool {
+  slug: string;
+  name: string;
+  position: 'first' | 'any' | 'last';
+  options: ToolOption[];
+}
 
 /** An option with one value per input file, in file order (e.g. rotation per image). */
 export interface ToolFileOption {
@@ -74,6 +91,9 @@ export interface Tool {
   fileOptions?: ToolFileOption[];
   /** At least one file must have a non-default value for this per-file option. */
   requireChange?: { option: string; message: string } | null;
+  /** At least one of these options must be given (Redact: areas or words). */
+  requireAny?: { options: string[]; message: string } | null;
+  workflowSteps?: WorkflowStepTool[] | null;
   limits: ToolLimits | null;
 }
 
@@ -121,7 +141,7 @@ export interface Task {
   progress: number;
   inputFiles: { name: string; sizeKb: number; pages: number | null }[];
   outputs: TaskOutput[];
-  options: Record<string, string | number[]>;
+  options: Record<string, unknown>;
   notes: TaskNote[];
   error: { code: string; message: string } | null;
   createdAt: string;
