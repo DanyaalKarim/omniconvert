@@ -28,6 +28,8 @@ const ONE_DOCUMENT = Object.freeze({
   'pdf-forms': 1,
   'redact-pdf': 1,
   'compare-pdf': 2,
+  'sign-pdf': 1,
+  'translate-pdf': 1,
 });
 
 const PLAN_LIMITS = Object.freeze({

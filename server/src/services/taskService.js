@@ -130,7 +130,9 @@ function normalizeOptions(tool, options = {}, fileCount = 0, { prefix = 'options
         problem(key, `${issue.message}${where}`);
         continue;
       }
-      normalized[key] = parsed.data;
+      // Sealed settings (a signature picture) travel like passwords and are never stored.
+      if (spec.sealed) secrets[key] = parsed.data;
+      else normalized[key] = parsed.data;
       continue;
     }
 
@@ -364,6 +366,9 @@ async function createTask({ db, owner, tier, ipHash, tool, fileIds, options }) {
         ...listOf('edits').map((edit) => ['edits', edit.page]),
         ...listOf('regions').map((region) => ['regions', region.page]),
         ...listOf('pages').map((entry) => ['pages', entry.source]),
+        ...(Array.isArray(secrets.signature?.placements) ? secrets.signature.placements : []).map(
+          (placement) => ['signature', placement.page]
+        ),
       ];
       const outside = named.find(([, page]) => page > pageCount);
       if (outside) {

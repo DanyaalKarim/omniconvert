@@ -38,6 +38,7 @@ import { ResultCard } from './ResultCard';
 import { PageEditor } from './PageEditor';
 import { PageOrganizer, type PageEntry } from './PageOrganizer';
 import { FormFiller } from './FormFiller';
+import { SignatureEditor } from './SignatureEditor';
 import {
   WorkflowBuilder,
   workflowProblem,
@@ -64,6 +65,14 @@ function move<T>(list: T[], from: number, to: number): T[] {
   next.splice(to, 0, item);
   return next;
 }
+
+/** Tools whose text goes to an outside service: said before the user starts (privacy). */
+const OUTSIDE_SERVICE: Record<string, string> = {
+  'ai-summarizer':
+    'The text of your PDF is sent to our AI service to write the summary, for this task only. It is not kept there or used to train AI.',
+  'translate-pdf':
+    'The text of your PDF is sent to our translation service, for this task only. It is not kept there or used to train AI.',
+};
 
 export function ToolWorkspace({ tool, related }: { tool: Tool; related: Tool[] }) {
   const copy = copyFor(tool.slug, tool.name);
@@ -619,6 +628,14 @@ export function ToolWorkspace({ tool, related }: { tool: Tool; related: Tool[] }
           value={structured.pages as PageEntry[] | undefined}
           onChange={(pages) => setStructuredValue('pages', pages)}
         />
+      ) : editorOption.editor === 'sign' ? (
+        <SignatureEditor
+          key={firstReady.key}
+          file={firstReady.file}
+          pageCount={firstReady.pageCount ?? null}
+          value={structured.signature}
+          onChange={(signature) => setStructuredValue('signature', signature)}
+        />
       ) : editorOption.editor === 'form' ? (
         <FormFiller
           key={firstReady.key}
@@ -730,7 +747,7 @@ export function ToolWorkspace({ tool, related }: { tool: Tool; related: Tool[] }
           onChange={(key, value) => setValues((current) => ({ ...current, [key]: value }))}
           summary={summary}
           note={
-            startError && (
+            startError ? (
               <Callout tone="danger" role="alert" title="Couldn’t start">
                 {startError}
                 {limitHit && user?.plan !== 'premium' && (
@@ -745,6 +762,18 @@ export function ToolWorkspace({ tool, related }: { tool: Tool; related: Tool[] }
                   </>
                 )}
               </Callout>
+            ) : (
+              OUTSIDE_SERVICE[tool.slug] && (
+                <Callout tone="info" title="Sent to an outside service">
+                  {OUTSIDE_SERVICE[tool.slug]}{' '}
+                  <Link
+                    href="/security#outside-services-heading"
+                    className="font-semibold underline underline-offset-2"
+                  >
+                    How we handle it
+                  </Link>
+                </Callout>
+              )
             )
           }
           action={

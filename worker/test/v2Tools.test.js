@@ -666,6 +666,6 @@ describe('Workflows (T29)', () => {
   });
 
   it('registers every live tool', () => {
-    expect(Object.keys(createProcessors())).toHaveLength(29);
+    expect(Object.keys(createProcessors())).toHaveLength(32);
   });
 });

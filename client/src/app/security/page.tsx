@@ -51,11 +51,15 @@ const LIFECYCLE = [
 
 const NEVER = [
   { Icon: EyeOff, title: 'Never read', text: 'Your documents are handled by machines only.' },
-  { Icon: Ban, title: 'Never sold', text: 'We do not sell, rent or share your files or data.' },
+  {
+    Icon: Ban,
+    title: 'Never sold',
+    text: 'We do not sell or rent your files or data, and share them only with the services listed below that a tool needs.',
+  },
   {
     Icon: Bot,
-    title: 'Never used for AI',
-    text: 'Your files are not used to train any model, ours or anyone else’s.',
+    title: 'Never used for AI training',
+    text: 'Your files are not used to train any model, ours or anyone else’s — including by the AI and translation services below.',
   },
 ];
 
@@ -204,6 +208,31 @@ export default function SecurityPage() {
               United States, and processed on our own servers. Sign-in cookies are protected from
               scripts and sent only to OmniConvert.
             </span>
+          </p>
+        </Section>
+
+        <Section
+          id="outside-services-heading"
+          eyebrow="Outside services"
+          title="When a tool needs help"
+        >
+          <p>
+            Two tools send the <strong className="text-ink">text</strong> of your PDF, not the file,
+            to an outside service, for that one task only:
+          </p>
+          <ul className="list-disc space-y-2 pl-6">
+            <li>
+              <strong className="text-ink">AI Summarizer</strong> — to the AI service that writes
+              the summary.
+            </li>
+            <li>
+              <strong className="text-ink">Translate PDF</strong> — to the translation service.
+            </li>
+          </ul>
+          <p>
+            We use these services only on terms that do not let them keep your text or train on it.
+            Every other tool runs entirely on our own servers. Sign PDF adds your signature on our
+            servers; the signature picture is never stored with your task history.
           </p>
         </Section>
 

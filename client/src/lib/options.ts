@@ -55,6 +55,7 @@ const EDITOR_PROMPTS: Record<string, string> = {
   pages: 'Keep at least one page',
   form: 'Fill in at least one field',
   workflow: 'Add at least one step',
+  sign: 'Create your signature and place it on a page',
 };
 
 /** A text option is shown only while the option it depends on has the matching value. */

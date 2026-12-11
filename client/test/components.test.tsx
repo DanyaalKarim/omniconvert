@@ -26,14 +26,14 @@ function renderExplorer() {
 }
 
 describe('ToolExplorer', () => {
-  it('lists all 32 tools, with the 3 future ones last', () => {
+  it('lists all 32 tools, including Sign, AI Summarizer and Translate', () => {
     renderExplorer();
     const cards = within(screen.getByRole('list')).getAllByRole('link');
     expect(cards).toHaveLength(32);
-    const last = cards.slice(-3).map((card) => card.getAttribute('href'));
-    expect([...last].sort()).toEqual(
-      ['sign-pdf', 'ai-summarizer', 'translate-pdf'].map((slug) => `/tools/${slug}`).sort()
-    );
+    const links = cards.map((card) => card.getAttribute('href'));
+    for (const slug of ['sign-pdf', 'ai-summarizer', 'translate-pdf']) {
+      expect(links).toContain(`/tools/${slug}`);
+    }
   });
 
   it('filters by category with a pressed toggle', async () => {
@@ -130,7 +130,7 @@ describe('Security & privacy page (OC-UXD-001 §7.11)', () => {
     ]) {
       expect(screen.getByRole('heading', { level: 3, name: step })).toBeInTheDocument();
     }
-    expect(screen.getByRole('heading', { name: 'Never used for AI' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Never used for AI training' })).toBeInTheDocument();
     expect(await axeViolations(container)).toEqual([]);
   });
 });

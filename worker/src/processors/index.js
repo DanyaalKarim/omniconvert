@@ -23,8 +23,16 @@ const { scanToPdf } = require('./scanToPdf');
 const { pdfToMarkdown } = require('./pdfToMarkdown');
 const { organizePdf, pageNumbers, watermarkPdf, repairPdf, cropPdf } = require('./pageTools');
 const { createWorkflowRunner } = require('./workflows');
+const { createSignPdf } = require('./signPdf');
+const { createAiSummarizer } = require('./aiSummarizer');
+const { createTranslatePdf } = require('./translatePdf');
 
-/** @param {{ gotenbergUrl?: string|null, fetchImpl?: typeof fetch }} [settings] */
+/**
+ * @param {{ gotenbergUrl?: string|null, fetchImpl?: typeof fetch, production?: boolean,
+ *   ai?: { provider?: string|null, apiKey?: string|null, model?: string|null },
+ *   translate?: { provider?: string|null, apiKey?: string|null },
+ *   signing?: { p12Base64?: string|null, p12Password?: string|null } }} [settings]
+ */
 function createProcessors(settings = {}) {
   const gotenberg = createGotenbergTools(settings);
   let table;
@@ -60,6 +68,18 @@ function createProcessors(settings = {}) {
     'scan-to-pdf': scanToPdf,
     'pdf-to-markdown': pdfToMarkdown,
     workflows: createWorkflowRunner(() => table),
+    // Future tools (T30–T32)
+    'sign-pdf': createSignPdf(settings.signing),
+    'ai-summarizer': createAiSummarizer({
+      ...settings.ai,
+      production: settings.production,
+      fetchImpl: settings.fetchImpl,
+    }),
+    'translate-pdf': createTranslatePdf({
+      ...settings.translate,
+      gotenbergUrl: settings.gotenbergUrl,
+      fetchImpl: settings.fetchImpl,
+    }),
   });
   return table;
 }

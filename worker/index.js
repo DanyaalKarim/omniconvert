@@ -51,7 +51,25 @@ const { MAINTENANCE_RUNNERS } = require('./src/maintenance');
 
 const db = createPool(config.databaseUrl);
 const storage = createStorage(config.storage);
-const processors = createProcessors({ gotenbergUrl: config.gotenbergUrl });
+const processors = createProcessors({
+  gotenbergUrl: config.gotenbergUrl,
+  production: config.nodeEnv === 'production',
+  ai: config.ai,
+  translate: config.translate,
+  signing: config.signing,
+});
+// Optional services: say which are set up (names only, never keys).
+logger.info(
+  {
+    ai: config.ai.provider && config.ai.apiKey ? config.ai.provider : 'not set up',
+    translate:
+      config.translate.provider && config.translate.apiKey
+        ? config.translate.provider
+        : 'not set up',
+    signingCertificate: config.signing.p12Base64 ? 'configured' : 'self-signed',
+  },
+  'Optional services'
+);
 const connection = new IORedis(config.redisUrl, redisOptions());
 connection.on('error', (err) => logger.error({ err: err.message }, '[worker] redis error'));
 

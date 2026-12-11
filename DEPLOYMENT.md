@@ -151,6 +151,33 @@ Create two Sentry projects (Node and Browser). Set `SENTRY_DSN` on the API and w
 `NEXT_PUBLIC_SENTRY_DSN` on Vercel. Reports carry no cookies, bodies, query strings, emails or
 file names (see SECURITY.md).
 
+### 2.6 Optional: AI Summarizer, Translate PDF and a signing certificate
+
+All on the **worker** (render.yaml lists them). Leave a group empty to keep that tool off.
+
+| Variable | Value |
+| --- | --- |
+| `AI_PROVIDER` | `openai`, `gemini` or `anthropic` |
+| `AI_API_KEY` | That service's API key |
+| `AI_MODEL` | Optional; defaults `gpt-4o-mini`, `gemini-2.5-flash`, `claude-haiku-5-5` |
+| `TRANSLATE_PROVIDER` | `deepl` or `google` |
+| `TRANSLATE_API_KEY` | DeepL key (free keys end in `:fx`) or a Google Cloud Translation API key restricted to that API |
+| `SIGNING_P12_BASE64` | Your signing certificate (.p12/.pfx) as base64 |
+| `SIGNING_P12_PASSWORD` | Its password |
+
+- **Privacy:** the Security page promises that these services do not keep the text or train on
+  it. Choose plans whose terms say so (paid API tiers usually do; some free tiers may use
+  submitted content to improve their models). Check before launch.
+- **Costs:** both tools are Premium-only, one PDF per Translate task, up to about 120,000
+  characters per summary and 300,000 per translation. Set a monthly spending limit with the
+  provider.
+- **No AI provider in production:** AI Summarizer reports "not available" (development makes a
+  labelled basic summary instead). No translation provider: Translate PDF reports "not available".
+- **Signing without a certificate** works with a self-signed one made by the worker: the
+  signature is valid and detects changes, but readers show the signer as "not verified". For
+  "trusted" in Acrobat, buy a document-signing certificate from a CA on the Adobe Approved Trust
+  List.
+
 ---
 
 ## 3. Deploy the website on Vercel
@@ -223,6 +250,9 @@ Run these in order after the first deploy. Use a private browser window.
     HTML → PDF on a page that links to `http://169.254.169.254/` (that request is blocked),
     Redact a word (it can no longer be found or copied), and a workflow Merge → Compress →
     Page numbers.
+15. **Sign, AI, Translate:** sign a PDF (open it in Acrobat Reader: the signature panel shows it,
+    "not verified" with the self-signed certificate); summarise a report (the result names the AI
+    service); translate it into Urdu as a PDF (the Urdu text shows correctly).
 
 ---
 

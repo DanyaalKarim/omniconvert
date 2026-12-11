@@ -66,14 +66,15 @@ function createTaskController({ db, storage, queue, config }) {
     requireServices();
     const tool = req.params.slug;
     const secretKeys = Object.entries(TASK_TOOLS[tool].options)
-      .filter(([, spec]) => spec.type === 'secret')
+      .filter(([, spec]) => spec.type === 'secret' || spec.sealed)
       .map(([key]) => key);
-    // Passwords can only travel sealed; without the key, refuse before anything is recorded.
+    // Passwords and signatures can only travel sealed; without the key, refuse before anything
+    // is recorded.
     if (secretKeys.some((key) => req.body.options?.[key]) && !config.taskSecretKey) {
       throw new HttpError(
         503,
         'SECRETS_NOT_CONFIGURED',
-        'Password tools are not available right now. Please try again later.'
+        'This tool is not available right now. Please try again later.'
       );
     }
     const tier = req.user ? req.user.plan : 'guest';

@@ -128,7 +128,7 @@ describe.skipIf(!testDatabaseUrl)('files API and retention', () => {
       const empty = await upload(agent, 'merge-pdf', Buffer.alloc(0), 'empty.pdf');
       expect(empty.body.error.code).toBe('FILE_EMPTY');
 
-      const unknown = await upload(agent, 'sign-pdf', threePagePdf, 'a.pdf');
+      const unknown = await upload(agent, 'make-coffee', threePagePdf, 'a.pdf');
       expect(unknown.status).toBe(400);
       expect(unknown.body.error.code).toBe('TOOL_NOT_AVAILABLE');
     });

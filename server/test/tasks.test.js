@@ -204,7 +204,7 @@ describe.skipIf(!testDatabaseUrl)('tasks and history API', () => {
 
     it('rejects unknown tools, bad IDs and passwords in options', async () => {
       const agent = request.agent(app);
-      const unknown = await agent.post('/api/v1/tools/sign-pdf/tasks').send({ fileIds: [] });
+      const unknown = await agent.post('/api/v1/tools/make-coffee/tasks').send({ fileIds: [] });
       expect(unknown.body.error.code).toBe('TOOL_NOT_AVAILABLE');
 
       const badIds = await startMerge(agent, ['nope', 'nope2']);

@@ -23,7 +23,7 @@ function problems(tool, options, files = 1) {
 
 describe('new tools are wired end to end', () => {
   it('has an upload rule and a queue for every task tool', () => {
-    expect(Object.keys(TASK_TOOLS)).toHaveLength(29);
+    expect(Object.keys(TASK_TOOLS)).toHaveLength(32);
     for (const [slug, config] of Object.entries(TASK_TOOLS)) {
       expect(UPLOAD_TOOLS[slug], slug).toBeDefined();
       expect(['light', 'heavy', 'office'], slug).toContain(config.queue);
