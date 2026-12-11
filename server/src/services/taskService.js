@@ -9,6 +9,7 @@ const { HttpError } = require('../utils/httpError');
 const { withTransaction } = require('../utils/transaction');
 const { limitsFor } = require('../config/plans');
 const { TASK_TOOLS, UPLOAD_TOOLS, FILE_TYPES } = require('../config/tools');
+const { MAX_STRUCTURED_BYTES } = require('../config/structured');
 const { adoptTwinSessionFiles } = require('./guestService');
 
 const TASK_RETENTION = "interval '2 hours'";
@@ -80,12 +81,17 @@ async function checkDailyAndConcurrentLimits(client, { owner, tier, ipHash }) {
  * @returns {{ options: object, secrets: object }} `options` are stored with the task;
  *   `secrets` (passwords) never are — they travel to the worker sealed in the queue job.
  */
-function normalizeOptions(tool, options = {}, fileCount = 0) {
+function normalizeOptions(tool, options = {}, fileCount = 0, { prefix = 'options' } = {}) {
   const toolConfig = TASK_TOOLS[tool];
+  if (options === null || typeof options !== 'object' || Array.isArray(options)) {
+    throw new HttpError(400, 'VALIDATION_ERROR', 'Some options are not valid.', [
+      { field: prefix, message: 'Options must be an object.' },
+    ]);
+  }
   const specs = toolConfig.options;
   const fileSpecs = toolConfig.fileOptions ?? {};
   const problems = [];
-  const problem = (key, message) => problems.push({ field: `options.${key}`, message });
+  const problem = (key, message) => problems.push({ field: `${prefix}.${key}`, message });
   for (const key of Object.keys(options)) {
     if (!Object.hasOwn(specs, key) && !Object.hasOwn(fileSpecs, key))
       problem(key, 'Unknown option.');
@@ -106,6 +112,28 @@ function normalizeOptions(tool, options = {}, fileCount = 0) {
       continue;
     }
 
+    if (spec.type === 'structured') {
+      if (given === undefined || given === null) {
+        if (spec.required) problem(key, `${spec.label} is required.`);
+        continue;
+      }
+      if (JSON.stringify(given).length > MAX_STRUCTURED_BYTES) {
+        problem(key, `${spec.label} is too large.`);
+        continue;
+      }
+      const parsed = spec.schema.safeParse(given);
+      if (!parsed.success) {
+        const issue = parsed.error.issues[0];
+        const where = issue.path.length
+          ? ` (at ${issue.path.map((part) => (typeof part === 'number' ? part + 1 : part)).join(' › ')})`
+          : '';
+        problem(key, `${issue.message}${where}`);
+        continue;
+      }
+      normalized[key] = parsed.data;
+      continue;
+    }
+
     const value = typeof given === 'string' ? given.trim() : given;
     const needed =
       spec.required ||
@@ -122,8 +150,9 @@ function normalizeOptions(tool, options = {}, fileCount = 0) {
     if (spec.type === 'text') {
       if (value.length > spec.maxLength || !spec.pattern.test(value)) {
         problem(key, spec.hint ?? `${spec.label} is not valid.`);
-      } else if (needed) {
-        normalized[key] = value.replace(/\s+/g, '');
+      } else if (needed || !spec.requiredWhen) {
+        // Page ranges lose their spaces; free text (watermark, search terms) keeps them.
+        normalized[key] = spec.keepSpaces ? value : value.replace(/\s+/g, '');
       }
     } else if (spec.type === 'secret') {
       // Passwords are taken as typed (spaces count), only their length is checked.
@@ -157,11 +186,67 @@ function normalizeOptions(tool, options = {}, fileCount = 0) {
   ) {
     problem(toolConfig.requireChange.option, toolConfig.requireChange.message);
   }
+  // Redact: drawn areas, search words, or both — but not neither.
+  if (toolConfig.requireAny && problems.length === 0) {
+    const given = toolConfig.requireAny.options.some((key) => {
+      const value = normalized[key];
+      return Array.isArray(value) ? value.length > 0 : Boolean(value);
+    });
+    if (!given) problem(toolConfig.requireAny.options[0], toolConfig.requireAny.message);
+  }
+  if (toolConfig.workflowSteps && problems.length === 0) {
+    normalized.steps = normalizeWorkflowSteps(
+      toolConfig.workflowSteps,
+      normalized.steps,
+      fileCount,
+      problem
+    );
+  }
 
   if (problems.length > 0) {
     throw new HttpError(400, 'VALIDATION_ERROR', 'Some options are not valid.', problems);
   }
   return { options: normalized, secrets };
+}
+
+/**
+ * Checks each workflow step as that tool's own options, and where the tool may stand: Merge
+ * first (and only with 2+ files), tools that give non-PDF files last. Passwords are never
+ * accepted in a workflow (they would have to be stored with it).
+ */
+function normalizeWorkflowSteps(allowed, steps, fileCount, problem) {
+  return steps.map((step, index) => {
+    const where = allowed[step.tool];
+    const key = `steps.${index}`;
+    if (!where || !TASK_TOOLS[step.tool]) {
+      problem(key, `Step ${index + 1}: this tool cannot be used in a workflow.`);
+      return step;
+    }
+    if (where.position === 'first' && index !== 0) {
+      problem(
+        key,
+        `Step ${index + 1}: ${step.tool === 'merge-pdf' ? 'Merge' : 'this tool'} can only be the first step.`
+      );
+    }
+    if (where.position === 'last' && index !== steps.length - 1) {
+      problem(
+        key,
+        `Step ${index + 1}: this tool gives files that are not PDFs, so it must be the last step.`
+      );
+    }
+    if (step.tool === 'merge-pdf' && fileCount < 2) {
+      problem(key, 'Add at least 2 PDFs to start with Merge.');
+    }
+    try {
+      const { options, secrets } = normalizeOptions(step.tool, step.options, 1, { prefix: key });
+      if (Object.keys(secrets).length > 0) problem(key, 'Workflows cannot use passwords.');
+      return { tool: step.tool, options };
+    } catch (err) {
+      if (err.code !== 'VALIDATION_ERROR') throw err;
+      for (const detail of err.details ?? []) problem(detail.field, detail.message);
+      return step;
+    }
+  });
 }
 
 /**
@@ -267,6 +352,30 @@ async function createTask({ db, owner, tier, ipHash, tool, fileIds, options }) {
       }
     }
 
+    // Changes placed on pages (edit, redact, organize) must name pages the document has.
+    // Only editor settings name pages (OCR's "pages" option is a choice, not a list).
+    const pageCount = ordered[0].page_count;
+    const listOf = (key) =>
+      toolConfig.options[key]?.type === 'structured' && Array.isArray(taskOptions[key])
+        ? taskOptions[key]
+        : [];
+    if (pageCount) {
+      const named = [
+        ...listOf('edits').map((edit) => ['edits', edit.page]),
+        ...listOf('regions').map((region) => ['regions', region.page]),
+        ...listOf('pages').map((entry) => ['pages', entry.source]),
+      ];
+      const outside = named.find(([, page]) => page > pageCount);
+      if (outside) {
+        throw new HttpError(400, 'VALIDATION_ERROR', 'Some options are not valid.', [
+          {
+            field: `options.${outside[0]}`,
+            message: `This PDF has ${pageCount} page${pageCount === 1 ? '' : 's'}; page ${outside[1]} does not exist.`,
+          },
+        ]);
+      }
+    }
+
     const totalBytes = ordered.reduce((sum, file) => sum + Number(file.size_bytes), 0);
     if (totalBytes > limits.maxTaskBytes) {
       const allowedMb = Math.round(limits.maxTaskBytes / (1024 * 1024));
@@ -363,6 +472,21 @@ function notesFor(task) {
         replacement,
       })),
     });
+  }
+  // Reports from the tool itself: what was found, removed or approximated (T18–T29).
+  if (task.status === 'success' && task.fidelity?.gate === 'best-effort') {
+    // FR-T18-03: conversions out of PDF always say they are best effort.
+    notes.push({
+      code: 'BEST_EFFORT',
+      message:
+        'This is a best-effort conversion: PDFs don’t store paragraphs or tables, so complex layouts may need touching up.',
+    });
+  }
+  if (task.status === 'success' && Array.isArray(task.fidelity?.notes)) {
+    const code = task.fidelity.gate === 'best-effort' ? 'BEST_EFFORT' : 'TOOL_REPORT';
+    for (const message of task.fidelity.notes.slice(0, 20)) {
+      if (typeof message === 'string') notes.push({ code, message: message.slice(0, 500) });
+    }
   }
   return notes;
 }

@@ -14,9 +14,48 @@ export const needsConfirmation = (tool: Tool, option: ToolOption) =>
 
 export function initialValues(tool: Tool): Record<string, string> {
   return Object.fromEntries(
-    tool.options.map((option) => [option.key, option.type === 'choice' ? option.default : ''])
+    tool.options
+      .filter((option) => option.type !== 'structured')
+      .map((option) => [option.key, option.type === 'choice' ? option.default : ''])
   );
 }
+
+/** Options set in an on-page editor (kept apart from the text and choice values). */
+export const structuredOptions = (tool: Tool) =>
+  tool.options.filter((option) => option.type === 'structured');
+
+const isEmpty = (value: unknown) =>
+  value === undefined ||
+  value === null ||
+  (Array.isArray(value) && value.length === 0) ||
+  (typeof value === 'object' && !Array.isArray(value) && Object.keys(value as object).length === 0);
+
+/** What still needs doing in the editors, in plain words (FR-CORE-16). */
+export function structuredProblem(
+  tool: Tool,
+  values: Record<string, string>,
+  structured: Record<string, unknown>
+): string | null {
+  for (const option of structuredOptions(tool)) {
+    if (option.required && isEmpty(structured[option.key])) return EDITOR_PROMPTS[option.editor];
+  }
+  if (tool.requireAny) {
+    const given = tool.requireAny.options.some((key) =>
+      key in structured ? !isEmpty(structured[key]) : Boolean(values[key]?.trim())
+    );
+    if (!given) return tool.requireAny.message;
+  }
+  return null;
+}
+
+const EDITOR_PROMPTS: Record<string, string> = {
+  edit: 'Add text or a box on a page first',
+  redact: 'Mark at least one area or enter a word to find',
+  crop: 'Draw the crop area on the page first',
+  pages: 'Keep at least one page',
+  form: 'Fill in at least one field',
+  workflow: 'Add at least one step',
+};
 
 /** A text option is shown only while the option it depends on has the matching value. */
 export function isShown(option: ToolOption, values: Record<string, string>): boolean {
@@ -36,7 +75,7 @@ function textRequired(option: TextOption, values: Record<string, string>): boole
 export function optionProblems(tool: Tool, values: Record<string, string>): Record<string, string> {
   const problems: Record<string, string> = {};
   for (const option of tool.options) {
-    if (!isShown(option, values)) continue;
+    if (option.type === 'structured' || !isShown(option, values)) continue;
     const value = values[option.key] ?? '';
     if (option.type === 'text') {
       const trimmed = value.trim();
@@ -67,6 +106,7 @@ export function optionsToSend(tool: Tool, values: Record<string, string>): TaskO
   const options: TaskOptions = {};
   for (const option of tool.options) {
     const value = values[option.key] ?? '';
+    if (option.type === 'structured') continue;
     if (option.type === 'choice') options[option.key] = value || option.default;
     else if (option.type === 'text') {
       if (isShown(option, values) && value.trim()) options[option.key] = value.trim();

@@ -26,25 +26,14 @@ function renderExplorer() {
 }
 
 describe('ToolExplorer', () => {
-  it('lists all 32 tools with the 11 working ones first', () => {
+  it('lists all 32 tools, with the 3 future ones last', () => {
     renderExplorer();
     const cards = within(screen.getByRole('list')).getAllByRole('link');
     expect(cards).toHaveLength(32);
-    const working = [
-      'merge-pdf',
-      'split-pdf',
-      'compress-pdf',
-      'pdf-to-jpg',
-      'image-to-pdf',
-      'rotate-pdf',
-      'protect-pdf',
-      'unlock-pdf',
-      'word-to-pdf',
-      'powerpoint-to-pdf',
-      'excel-to-pdf',
-    ];
-    const first = cards.slice(0, working.length).map((card) => card.getAttribute('href'));
-    expect([...first].sort()).toEqual(working.map((slug) => `/tools/${slug}`).sort());
+    const last = cards.slice(-3).map((card) => card.getAttribute('href'));
+    expect([...last].sort()).toEqual(
+      ['sign-pdf', 'ai-summarizer', 'translate-pdf'].map((slug) => `/tools/${slug}`).sort()
+    );
   });
 
   it('filters by category with a pressed toggle', async () => {

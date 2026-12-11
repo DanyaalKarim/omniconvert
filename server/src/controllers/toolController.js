@@ -10,10 +10,11 @@ const { limitsFor } = require('../config/plans');
 const { HttpError } = require('../utils/httpError');
 const { sendSuccess } = require('../utils/respond');
 
-/** What the website needs to draw one option (choice, text or secret). */
+/** What the website needs to draw one option (choice, text, secret or an on-page editor). */
 function describeOption(key, spec) {
   const base = { key, type: spec.type, label: spec.label };
   if (spec.type === 'choice') return { ...base, values: spec.values, default: spec.default };
+  if (spec.type === 'structured') return { ...base, editor: spec.editor, required: spec.required };
   if (spec.type === 'text') {
     return {
       ...base,
@@ -67,6 +68,22 @@ function describeTool(entry, tier) {
       ? Object.entries(task.options).map(([key, spec]) => describeOption(key, spec))
       : [],
     requireChange: available && task.requireChange ? { ...task.requireChange } : null,
+    requireAny:
+      available && task.requireAny
+        ? { ...task.requireAny, options: [...task.requireAny.options] }
+        : null,
+    // T29: which tools a workflow may use, where, and their own options.
+    workflowSteps:
+      available && task.workflowSteps
+        ? Object.entries(task.workflowSteps).map(([slug, rule]) => ({
+            slug,
+            name: CATALOGUE.find((candidate) => candidate.slug === slug)?.name ?? slug,
+            position: rule.position,
+            options: Object.entries(TASK_TOOLS[slug].options).map(([optionKey, spec]) =>
+              describeOption(optionKey, spec)
+            ),
+          }))
+        : null,
     limits: available
       ? {
           minFiles: task.minFiles,

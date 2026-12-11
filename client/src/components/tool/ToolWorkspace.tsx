@@ -6,10 +6,16 @@
  */
 import Link from 'next/link';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowRight, CircleAlert, RotateCcw, Trash2 } from 'lucide-react';
+import { ArrowRight, Camera, CircleAlert, RotateCcw, Trash2 } from 'lucide-react';
 import type { Task, Tool, ToolLimits } from '@/lib/types';
 import { ApiError, api, uploadFile } from '@/lib/api';
-import { initialValues, optionProblems, optionsToSend } from '@/lib/options';
+import {
+  initialValues,
+  optionProblems,
+  optionsToSend,
+  structuredOptions,
+  structuredProblem,
+} from '@/lib/options';
 import { pdfThumbnail } from '@/lib/pdfPreview';
 import { copyFor } from '@/lib/toolCopy';
 import {
@@ -29,6 +35,16 @@ import { OptionsPanel } from './OptionsPanel';
 import { PageDropTarget, UploadZone, useFilePicker } from './UploadZone';
 import { ProcessingCard } from './ProcessingCard';
 import { ResultCard } from './ResultCard';
+import { PageEditor } from './PageEditor';
+import { PageOrganizer, type PageEntry } from './PageOrganizer';
+import { FormFiller } from './FormFiller';
+import {
+  WorkflowBuilder,
+  workflowProblem,
+  workflowToSend,
+  type WorkflowStep,
+} from './WorkflowBuilder';
+import { CloudImport } from './CloudImport';
 
 type Phase =
   | { name: 'edit' }
@@ -59,6 +75,12 @@ export function ToolWorkspace({ tool, related }: { tool: Tool; related: Tool[] }
   const [rejections, setRejections] = useState<Rejection[]>([]);
   const [values, setValues] = useState<Record<string, string>>(() => initialValues(tool));
   const [phase, setPhase] = useState<Phase>({ name: 'edit' });
+  /** Settings made in the on-page editors (areas, placed text, page order, answers, steps). */
+  const [structured, setStructured] = useState<Record<string, unknown>>({});
+  const editorOption = structuredOptions(tool)[0] ?? null;
+  const setStructuredValue = (key: string, value: unknown) =>
+    setStructured((current) => ({ ...current, [key]: value }));
+  const cameraInput = useRef<HTMLInputElement>(null);
   const rotatable = (tool.fileOptions ?? []).some((option) => option.key === 'rotations');
   const [startError, setStartError] = useState<string | null>(null);
   // A plan limit was the reason: offer the way past it (FR-PLN-02), not just the refusal.
@@ -203,6 +225,8 @@ export function ToolWorkspace({ tool, related }: { tool: Tool; related: Tool[] }
     if (!item) return;
     queue.current = queue.current.filter((queued) => queued !== key);
     setItems((current) => current.filter((other) => other.key !== key));
+    // Page edits belong to the first file: start them again if that file goes.
+    if (index === 0 && editorOption && editorOption.editor !== 'workflow') setStructured({});
     if (item.status === 'error') {
       if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
       return;
@@ -283,6 +307,12 @@ export function ToolWorkspace({ tool, related }: { tool: Tool; related: Tool[] }
     try {
       const fileIds = items.map((item) => item.remoteId as string);
       const options = optionsToSend(tool, values);
+      for (const option of structuredOptions(tool)) {
+        const value = structured[option.key];
+        if (value === undefined || (Array.isArray(value) && value.length === 0)) continue;
+        options[option.key] =
+          option.editor === 'workflow' ? workflowToSend(value as WorkflowStep[]) : value;
+      }
       if (rotatable && items.some((item) => (item.rotation ?? 0) !== 0)) {
         options.rotations = items.map((item) => item.rotation ?? 0);
       }
@@ -330,6 +360,7 @@ export function ToolWorkspace({ tool, related }: { tool: Tool; related: Tool[] }
     setItems([]);
     setRejections([]);
     setStartError(null);
+    setStructured({});
     setPhase({ name: 'edit' });
   }
 
@@ -369,7 +400,15 @@ export function ToolWorkspace({ tool, related }: { tool: Tool; related: Tool[] }
     : 0;
 
   const problems = optionProblems(tool, values);
-  const firstProblem = Object.values(problems)[0] ?? null;
+  const editorProblem =
+    editorOption?.editor === 'workflow'
+      ? workflowProblem(
+          (structured.steps as WorkflowStep[] | undefined) ?? [],
+          tool.workflowSteps ?? [],
+          ready.length
+        )
+      : structuredProblem(tool, values, structured);
+  const firstProblem = Object.values(problems)[0] ?? editorProblem;
   const unchanged =
     tool.requireChange && !items.some((item) => (item.rotation ?? 0) !== 0)
       ? tool.requireChange.message
@@ -523,6 +562,83 @@ export function ToolWorkspace({ tool, related }: { tool: Tool; related: Tool[] }
     />
   );
 
+  const extraSources = (
+    <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+      {tool.slug === 'scan-to-pdf' && (
+        <>
+          <input
+            ref={cameraInput}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            className="sr-only"
+            tabIndex={-1}
+            aria-hidden="true"
+            onChange={(event) => {
+              const files = Array.from(event.target.files ?? []);
+              event.target.value = '';
+              if (files.length) addFiles(files);
+            }}
+          />
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={<Camera aria-hidden="true" />}
+            onClick={() => cameraInput.current?.click()}
+          >
+            Take a photo
+          </Button>
+        </>
+      )}
+      <CloudImport
+        extensions={tool.accepts.flatMap((type) => type.extensions)}
+        mimeTypes={tool.accepts.map((type) => type.mimeType)}
+        multiple={limits.maxFiles > 1}
+        onFiles={addFiles}
+      />
+    </div>
+  );
+
+  const firstReady = items[0]?.status === 'ready' ? items[0] : null;
+  const editor = editorOption && (
+    <div className="mt-8">
+      {editorOption.editor === 'workflow' ? (
+        <WorkflowBuilder
+          tool={tool}
+          value={structured.steps as WorkflowStep[] | undefined}
+          onChange={(steps) => setStructuredValue('steps', steps)}
+        />
+      ) : !firstReady ? (
+        <p className="rounded-lg bg-sunken p-4 text-sm text-ink-muted" role="status">
+          The editor opens when the upload finishes.
+        </p>
+      ) : editorOption.editor === 'pages' ? (
+        <PageOrganizer
+          key={firstReady.key}
+          file={firstReady.file}
+          value={structured.pages as PageEntry[] | undefined}
+          onChange={(pages) => setStructuredValue('pages', pages)}
+        />
+      ) : editorOption.editor === 'form' ? (
+        <FormFiller
+          key={firstReady.key}
+          file={firstReady.file}
+          value={structured.fields as Record<string, string | boolean | string[]> | undefined}
+          onChange={(fields) => setStructuredValue('fields', fields)}
+        />
+      ) : (
+        <PageEditor
+          key={firstReady.key}
+          mode={editorOption.editor as 'edit' | 'redact' | 'crop'}
+          file={firstReady.file}
+          pageCount={firstReady.pageCount ?? null}
+          value={structured[editorOption.key]}
+          onChange={(value) => setStructuredValue(editorOption.key, value)}
+        />
+      )}
+    </div>
+  );
+
   if (items.length === 0) {
     return (
       <>
@@ -536,6 +652,7 @@ export function ToolWorkspace({ tool, related }: { tool: Tool; related: Tool[] }
           onPick={picker.open}
           onDropFiles={addFiles}
         />
+        {extraSources}
         {rejectionCallout}
         <p className="mt-6 text-center text-sm text-ink-muted">{usageLine}</p>
       </>
@@ -601,6 +718,8 @@ export function ToolWorkspace({ tool, related }: { tool: Tool; related: Tool[] }
               onRotate={(key, rotation) => update(key, { rotation })}
             />
           </div>
+          {canAddMore && extraSources}
+          {editor}
           <p className="mt-6 text-sm text-ink-muted">{usageLine}</p>
         </section>
 

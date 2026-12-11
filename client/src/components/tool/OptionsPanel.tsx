@@ -2,7 +2,7 @@
 /** Options panel — OC-UXD-001 §5.11: options first, then the summary, primary action pinned last. */
 import { useState, type ReactNode } from 'react';
 import type { Tool, ToolOption } from '@/lib/types';
-import { OPTION_HELP, OPTION_VALUE_LABELS } from '@/lib/format';
+import { OPTION_HELP, optionHelp, valueLabel } from '@/lib/format';
 import { CONFIRM_SUFFIX, isShown, needsConfirmation } from '@/lib/options';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { TextField } from '@/components/ui/TextField';
@@ -12,6 +12,12 @@ const NO_OPTIONS: Record<string, string> = {
     'No settings needed — files are combined in the order shown. Drag tiles, or use the grip handle with the keyboard, to change the order.',
   'rotate-pdf':
     'Turn each file with the rotate buttons on its tile. Every page of that file turns by the same amount.',
+  'organize-pdf': 'Arrange the pages in the editor beside your file.',
+  'edit-pdf': 'Add text and boxes in the editor below your file.',
+  'repair-pdf': 'No settings needed — we rebuild the file and save every page we can read.',
+  'compare-pdf': 'Add the original first, then the changed version. Drag tiles to swap them.',
+  'pdf-to-powerpoint': 'Each page becomes a slide picture, with its text in the speaker notes.',
+  workflows: 'Build your steps in the workflow editor.',
 };
 
 export function OptionsPanel({
@@ -34,7 +40,9 @@ export function OptionsPanel({
 }) {
   // Errors appear after a field is left, never while typing the first characters (§10.2).
   const [touched, setTouched] = useState<Record<string, boolean>>({});
-  const visible = tool.options.filter((option) => isShown(option, values));
+  const visible = tool.options.filter(
+    (option) => option.type !== 'structured' && isShown(option, values)
+  );
   const errorFor = (key: string) => (touched[key] ? problems[key] : undefined);
 
   function field(option: ToolOption) {
@@ -45,15 +53,15 @@ export function OptionsPanel({
             label={option.label}
             value={values[option.key] ?? option.default}
             onChange={(value) => onChange(option.key, value)}
-            describedBy={OPTION_HELP[option.key] ? `help-${option.key}` : undefined}
+            describedBy={optionHelp(tool.slug, option.key) ? `help-${option.key}` : undefined}
             options={option.values.map((value) => ({
               value,
-              label: OPTION_VALUE_LABELS[value] ?? value,
+              label: valueLabel(option.key, value),
             }))}
           />
-          {OPTION_HELP[option.key] && (
+          {optionHelp(tool.slug, option.key) && (
             <p id={`help-${option.key}`} className="mt-2 type-caption text-ink-subtle">
-              {OPTION_HELP[option.key]}
+              {optionHelp(tool.slug, option.key)}
             </p>
           )}
         </div>
@@ -73,7 +81,7 @@ export function OptionsPanel({
             placeholder={OPTION_HELP[`${option.key}.placeholder`]}
             value={values[option.key] ?? ''}
             onChange={(value) => onChange(option.key, value)}
-            hint={option.hint}
+            hint={optionHelp(tool.slug, option.key) ?? option.hint}
             error={errorFor(option.key)}
           />
         </div>

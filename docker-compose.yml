@@ -13,6 +13,10 @@ services:
       - --api-disable-health-check-logging=true
       - --libreoffice-auto-start=true
       - --libreoffice-restart-after=10
+      # HTML → PDF (T15): uploaded pages run with JavaScript off and may not reach this
+      # computer, private networks or cloud metadata addresses (SSRF protection).
+      - --chromium-disable-javascript=true
+      - '--chromium-deny-list=^(file:(?!///tmp/)|(https?|wss?|ftp)://(localhost|127\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.|169\.254\.|0\.|\[|[^/]*\.internal|[^/]*\.local|metadata)).*'
       - --log-level=warn
     ports:
       - '127.0.0.1:3001:3000'

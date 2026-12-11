@@ -165,6 +165,18 @@ file names (see SECURITY.md).
    | `NEXT_PUBLIC_API_URL` | `https://api.omniconvert.app/api/v1`    |
    | `API_URL`             | `https://api.omniconvert.app/api/v1`    |
 
+   Optional, for importing from cloud storage (each button appears only when its keys are set;
+   the security policy allows those services only then):
+
+   | Variable                            | Where to get it                                         |
+   | ----------------------------------- | ------------------------------------------------------- |
+   | `NEXT_PUBLIC_GOOGLE_PICKER_API_KEY` | Google Cloud → APIs & Services → Credentials → API key, restricted to the Picker API and your domain |
+   | `NEXT_PUBLIC_GOOGLE_CLIENT_ID`      | The same Google OAuth client as Sign in with Google (§2.3); add the website to its JavaScript origins and enable the Google Drive API and Picker API |
+   | `NEXT_PUBLIC_DROPBOX_APP_KEY`       | dropbox.com/developers → Create app (Scoped, Full Dropbox or App folder) → App key; add your domain under Chooser/Saver domains |
+
+   Files are downloaded in the browser and uploaded like any other, so the API needs no keys.
+   Google asks only for `drive.file` (the files the user picks).
+
    Set them **before** the first build. The API address is built into the page and into its
    security policy (`connect-src`), so changing it later needs a redeploy.
 
@@ -206,6 +218,11 @@ Run these in order after the first deploy. Use a private browser window.
     Account → Plan shows Premium. Manage subscription → cancel: Premium stays until the period ends.
 13. **Load:** from your laptop, `npm run loadtest:api -- https://api.<your-domain>` at a quiet
     time. Every route passes its 300 ms budget.
+14. **Phases 16–19:** as a Premium test account, run OCR on a scanned page (the text becomes
+    selectable), PDF → PDF/A (the result says PDF/A-2b in a validator such as veraPDF),
+    HTML → PDF on a page that links to `http://169.254.169.254/` (that request is blocked),
+    Redact a word (it can no longer be found or copied), and a workflow Merge → Compress →
+    Page numbers.
 
 ---
 

@@ -71,9 +71,42 @@ describe.skipIf(!testDatabaseUrl)('GET /api/v1/tools', () => {
         'rotate-pdf',
         'protect-pdf',
         'unlock-pdf',
+        // v1, Phase 19
+        'organize-pdf',
+        'page-numbers',
+        'watermark-pdf',
+        'html-to-pdf',
+        'repair-pdf',
+        'crop-pdf',
+        // v2, Phases 16–18
+        'pdf-to-word',
+        'pdf-to-powerpoint',
+        'pdf-to-excel',
+        'ocr-pdf',
+        'pdf-to-pdfa',
+        'edit-pdf',
+        'compare-pdf',
+        'redact-pdf',
+        'pdf-forms',
+        'scan-to-pdf',
+        'pdf-to-markdown',
+        'workflows',
       ].sort()
     );
-    expect(available.every((tool) => tool.canUse)).toBe(true);
+    // Tools for accounts (free) and Premium are listed, but a guest cannot use them.
+    const needsPlan = available.filter((tool) => !tool.canUse).map((tool) => tool.slug);
+    expect(needsPlan.sort()).toEqual(
+      [
+        'html-to-pdf',
+        'edit-pdf',
+        'pdf-forms',
+        'ocr-pdf',
+        'pdf-to-pdfa',
+        'compare-pdf',
+        'redact-pdf',
+        'workflows',
+      ].sort()
+    );
 
     const word = res.body.tools.find((tool) => tool.slug === 'word-to-pdf');
     expect(word).toMatchObject({
@@ -136,13 +169,25 @@ describe.skipIf(!testDatabaseUrl)('GET /api/v1/tools', () => {
     const excel = res.body.tools.find((tool) => tool.slug === 'excel-to-pdf');
     expect(excel.accepts.map((type) => type.type)).toEqual(['xlsx', 'xls', 'ods']);
 
-    const toWord = res.body.tools.find((tool) => tool.slug === 'pdf-to-word');
-    expect(toWord).toMatchObject({
-      status: 'coming_soon',
-      canUse: false,
-      limits: null,
-      accepts: [],
+    const redact = res.body.tools.find((tool) => tool.slug === 'redact-pdf');
+    expect(redact.options[0]).toEqual({
+      key: 'regions',
+      type: 'structured',
+      label: 'Areas to remove',
+      editor: 'redact',
+      required: false,
     });
+    expect(redact.requireAny.options).toEqual(['regions', 'terms']);
+
+    const workflows = res.body.tools.find((tool) => tool.slug === 'workflows');
+    expect(workflows.workflowSteps.find((step) => step.slug === 'merge-pdf')).toMatchObject({
+      name: 'Merge PDF',
+      position: 'first',
+    });
+    expect(workflows.workflowSteps.map((step) => step.slug)).not.toContain('protect-pdf');
+
+    const html = res.body.tools.find((tool) => tool.slug === 'html-to-pdf');
+    expect(html.accepts.map((type) => type.type)).toEqual(['html']);
     const sign = res.body.tools.find((tool) => tool.slug === 'sign-pdf');
     expect(sign).toMatchObject({ release: 'Future', minPlan: null, canUse: false });
   });

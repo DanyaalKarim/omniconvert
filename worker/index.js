@@ -7,6 +7,7 @@
  * Scale by running more copies of this process; each takes jobs independently.
  */
 
+const { closeOcr } = require('./src/engines/ocr');
 const { loadWorkerConfig, ConfigurationError } = require('./src/config');
 
 let config;
@@ -145,6 +146,7 @@ async function shutdown(signal) {
   connection.disconnect();
   await db.end().catch(() => {});
   await flushErrorTracking().catch(() => {});
+  await closeOcr().catch(() => {});
   process.exit(0);
 }
 process.on('SIGINT', () => shutdown('SIGINT'));

@@ -30,7 +30,7 @@ Legend: ✅ in place · 🔧 fixed in this phase · ⚠️ open (see the table a
 | Account pre-hijacking: linking Google to an existing email removes that account's password and ends its sessions, so whoever registered the address first loses access | 🔧 | `findOrCreateGoogleUser` | `accounts.test.js` |
 | Redirect after sign-in only to a path on our own site | 🔧 | `safeRedirect` | `accounts.test.js` |
 | Password reset and email verification | ⚠️ O-1 | needs an email provider | — |
-| Multi-factor sign-in | ⚠️ O-2 | planned (SRS Phase 18) | — |
+| Multi-factor sign-in | ⚠️ O-2 | not built yet (deferred from Phase 18) | — |
 
 ### Session management
 
@@ -93,12 +93,14 @@ Legend: ✅ in place · 🔧 fixed in this phase · ⚠️ open (see the table a
 | # | Item | Risk | Plan |
 | --- | --- | --- | --- |
 | O-1 | No password reset or email verification | A user who forgets a password-only account's password cannot recover it | Add an email provider (v1); then reset links (single use, 30 minutes) and verification |
-| O-2 | No multi-factor sign-in | Password-only accounts rely on the password | Two-factor sign-in in SRS Phase 18; Google accounts already get Google's |
+| O-2 | No multi-factor sign-in | Password-only accounts rely on the password | Deferred from Phase 18 (authenticator app, with recovery codes); Google accounts already get Google's |
 | O-3 | Stateless 7-day tokens | A stolen cookie works until it expires | "Sign out of all devices" ends it today; shorter tokens with refresh rotation when MFA arrives |
 | O-4 | Live macro check against Gotenberg not yet run | A macro could run inside the isolated Gotenberg container | Run the macro test in the deployment smoke test (DEPLOYMENT.md §4) |
 | O-5 | Bucket default encryption not confirmed | Files at rest on Backblaze | Turn on SSE-B2 before launch (DEPLOYMENT.md §1.3) |
 | O-6 | Registration says when an email is already registered | Someone can test whether an address has an account | Accepted for usability; sign-up is rate-limited |
 | O-7 | Account deletion asks for the email, not the password | Someone at an unlocked, signed-in computer could delete the account | Ask for the password (or Google again) before deletion, v1 |
+| O-9 | HTML → PDF loads the page's public web resources | A page could make Gotenberg fetch outside addresses | JavaScript is off; private networks, this machine and cloud metadata are blocked by Gotenberg's deny-list (docker-compose.yml, render.yaml); Gotenberg has no other access |
+| O-10 | OCR and PDF → Office run on untrusted PDFs | A crafted PDF could exploit pdf.js or Tesseract | Both run in the worker with no secrets beyond its own; pdf.js has eval off; one-hour job limits; keep dependencies updated |
 | O-8 | The website's CSP allows inline scripts | Weakens XSS protection if a bug ever injects HTML | Needed by Next.js streaming; revisit with per-request nonces |
 
 ---
