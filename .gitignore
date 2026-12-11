@@ -31,3 +31,4 @@ worker/test/golden/corpus/*
 # Production secrets for the Oracle worker (deploy/oracle)
 worker.env
 deploy/**/worker.env
+deploy/*.secrets.env
