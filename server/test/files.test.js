@@ -70,7 +70,8 @@ describe.skipIf(!testDatabaseUrl)('files API and retention', () => {
       });
       const lifetime = new Date(res.body.file.expiresAt).getTime() - Date.now();
       expect(lifetime).toBeGreaterThan(119 * 60 * 1000);
-      expect(lifetime).toBeLessThanOrEqual(120 * 60 * 1000);
+      // The database sets the expiry with its own clock; allow it to run up to 2 s ahead of this one.
+      expect(lifetime).toBeLessThanOrEqual(120 * 60 * 1000 + 2000);
 
       const { rows } = await db().query(
         'SELECT object_key, sha256, owner_guest_session_id, role FROM files WHERE id = $1',

@@ -1,4 +1,4 @@
-import { act, screen } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToolWorkspace } from '@/components/tool/ToolWorkspace';
@@ -99,6 +99,11 @@ describe('ToolWorkspace (Merge PDF)', () => {
     renderMerge();
     await userEvent.upload(fileInput(), [fileOf('one.pdf', 10), fileOf('two.pdf', 10)]);
     await finishUploads();
+    // The workspace moves focus to its heading one frame after the first files arrive.
+    // Wait for that, or it can land after the focus below and swallow the key press.
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: '2 files selected' })).toHaveFocus()
+    );
 
     screen.getByRole('button', { name: /Reorder one\.pdf/ }).focus();
     await userEvent.keyboard(' ');
