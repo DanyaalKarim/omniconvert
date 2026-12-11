@@ -5,6 +5,7 @@ import { Footer } from '@/components/layout/Footer';
 import { THEME_SCRIPT, ThemeProvider } from '@/components/layout/ThemeProvider';
 import { SessionProvider } from '@/components/layout/SessionProvider';
 import { ToastProvider } from '@/components/ui/Toast';
+import { ErrorTracking } from '@/components/layout/ErrorTracking';
 import { getCatalogue } from '@/lib/catalogue';
 import './globals.css';
 
@@ -61,6 +62,7 @@ export default async function RootLayout({ children }: LayoutProps<'/'>) {
           Skip to main content
         </a>
         <ThemeProvider>
+          <ErrorTracking />
           <SessionProvider>
             <ToastProvider>
               <Header catalogue={catalogue} />

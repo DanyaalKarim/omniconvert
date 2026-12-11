@@ -13,6 +13,7 @@
 
 const { HttpError } = require('../utils/httpError');
 const logger = require('../utils/logger');
+const { captureError } = require('../utils/errorTracking');
 
 /** 404 for unmatched routes — keeps every response JSON. */
 function notFound(req, _res, next) {
@@ -34,6 +35,10 @@ function errorHandler(err, req, res, _next) {
 
   if (status >= 500) {
     log.error({ err }, 'request failed');
+    captureError(err, {
+      userId: req.user?.id,
+      route: `${req.method} ${req.route?.path ?? req.path}`,
+    });
   } else {
     log.warn({ code: err.code, status }, err.message);
   }

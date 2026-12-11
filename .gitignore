@@ -22,3 +22,8 @@ Thumbs.db
 
 # Test coverage
 coverage/
+
+# Golden corpus documents stay out of Git (worker/test/golden/corpus/README.md)
+worker/test/golden/corpus/*
+!worker/test/golden/corpus/README.md
+!worker/test/golden/corpus/manifest.example.json

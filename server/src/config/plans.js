@@ -29,6 +29,7 @@ const PLAN_LIMITS = Object.freeze({
     concurrentTasks: 1,
     processingTimeoutSeconds: 120,
     historyDays: 0, // current session only
+    shareLinks: false,
   }),
   free: Object.freeze({
     maxFileBytes: 50 * MB,
@@ -39,6 +40,7 @@ const PLAN_LIMITS = Object.freeze({
     concurrentTasks: 2,
     processingTimeoutSeconds: 120,
     historyDays: 30,
+    shareLinks: true,
   }),
   premium: Object.freeze({
     maxFileBytes: 500 * MB,
@@ -49,6 +51,7 @@ const PLAN_LIMITS = Object.freeze({
     concurrentTasks: 5,
     processingTimeoutSeconds: 600,
     historyDays: 365,
+    shareLinks: true,
   }),
 });
 
@@ -59,4 +62,14 @@ function limitsFor(tier) {
   return limits;
 }
 
-module.exports = { PLAN_LIMITS, limitsFor };
+/**
+ * Premium prices (SRS A-5, OI-5): placeholders until the owner confirms them. Shown on the
+ * Pricing page; the amount actually charged is set on the provider's price objects.
+ */
+const PREMIUM_PRICES = Object.freeze({
+  currency: 'USD',
+  month: Object.freeze({ amount: 7, perMonth: 7, label: '$7 / month' }),
+  year: Object.freeze({ amount: 60, perMonth: 5, label: '$60 / year ($5 / month)' }),
+});
+
+module.exports = { PLAN_LIMITS, PREMIUM_PRICES, limitsFor };

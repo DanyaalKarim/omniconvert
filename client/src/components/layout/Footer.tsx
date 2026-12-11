@@ -65,6 +65,11 @@ export function Footer({ catalogue }: { catalogue: Catalogue }) {
               </Link>
             </li>
             <li>
+              <Link href="/pricing" className="text-ink-muted hover:text-ink">
+                Pricing
+              </Link>
+            </li>
+            <li>
               <Link href="/security" className="text-ink-muted hover:text-ink">
                 Security & privacy
               </Link>

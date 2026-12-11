@@ -14,7 +14,8 @@ const keyIdOf = (secret) =>
   crypto.createHash('sha256').update(secret).digest('base64url').slice(0, 12);
 
 function signAccessToken(userId, config) {
-  return jwt.sign({}, config.jwtSecret, {
+  // `iat` has whole seconds only; `iatMs` lets a password change end older sessions precisely.
+  return jwt.sign({ iatMs: Date.now() }, config.jwtSecret, {
     algorithm: 'HS256',
     subject: userId,
     expiresIn: TOKEN_LIFETIME,
@@ -22,8 +23,11 @@ function signAccessToken(userId, config) {
   });
 }
 
-/** Returns the user ID from a valid token, or null for anything invalid or expired. */
-function verifyAccessToken(token, config) {
+/**
+ * Reads a valid token: the user ID and when it was issued (ms since 1970), or null for
+ * anything invalid or expired.
+ */
+function readAccessToken(token, config) {
   if (typeof token !== 'string' || token.length === 0 || token.length > 2048) return null;
 
   const decoded = jwt.decode(token, { complete: true });
@@ -34,10 +38,32 @@ function verifyAccessToken(token, config) {
 
   try {
     const payload = jwt.verify(token, secret, { algorithms: ['HS256'] });
-    return typeof payload.sub === 'string' ? payload.sub : null;
+    if (typeof payload.sub !== 'string' || typeof payload.iat !== 'number') return null;
+    const issuedAtMs = Number.isInteger(payload.iatMs) ? payload.iatMs : payload.iat * 1000;
+    return { userId: payload.sub, issuedAtMs };
   } catch {
     return null;
   }
 }
 
-module.exports = { signAccessToken, verifyAccessToken, TOKEN_LIFETIME };
+/** Returns the user ID from a valid token, or null for anything invalid or expired. */
+function verifyAccessToken(token, config) {
+  return readAccessToken(token, config)?.userId ?? null;
+}
+
+/**
+ * ASVS V3.3: after a password change (or a Google takeover of an unverified account), tokens
+ * issued before `validAfter` are no longer accepted. Both times come from the API's clock.
+ */
+function issuedBeforeCutoff(issuedAtMs, validAfter) {
+  if (!validAfter) return false;
+  return issuedAtMs < new Date(validAfter).getTime();
+}
+
+module.exports = {
+  signAccessToken,
+  readAccessToken,
+  verifyAccessToken,
+  issuedBeforeCutoff,
+  TOKEN_LIFETIME,
+};

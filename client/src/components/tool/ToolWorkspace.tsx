@@ -61,6 +61,8 @@ export function ToolWorkspace({ tool, related }: { tool: Tool; related: Tool[] }
   const [phase, setPhase] = useState<Phase>({ name: 'edit' });
   const rotatable = (tool.fileOptions ?? []).some((option) => option.key === 'rotations');
   const [startError, setStartError] = useState<string | null>(null);
+  // A plan limit was the reason: offer the way past it (FR-PLN-02), not just the refusal.
+  const [limitHit, setLimitHit] = useState(false);
   const [starting, setStarting] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -299,6 +301,7 @@ export function ToolWorkspace({ tool, related }: { tool: Tool; related: Tool[] }
       void watch(task.id);
     } catch (error) {
       setStartError((error as ApiError).message);
+      setLimitHit((error as ApiError).code === 'PLAN_LIMIT_EXCEEDED');
     } finally {
       setStarting(false);
     }
@@ -611,6 +614,17 @@ export function ToolWorkspace({ tool, related }: { tool: Tool; related: Tool[] }
             startError && (
               <Callout tone="danger" role="alert" title="Couldn’t start">
                 {startError}
+                {limitHit && user?.plan !== 'premium' && (
+                  <>
+                    {' '}
+                    <Link
+                      href={user ? '/pricing' : '/register?next=/pricing'}
+                      className="font-semibold underline underline-offset-2"
+                    >
+                      {user ? 'See Premium limits' : 'Create a free account for higher limits'}
+                    </Link>
+                  </>
+                )}
               </Callout>
             )
           }

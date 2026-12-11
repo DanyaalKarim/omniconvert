@@ -24,6 +24,7 @@ import { Button, buttonClasses } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { cn } from '@/lib/cn';
+import { ShareLinkPanel } from './ShareLinkPanel';
 
 /** What the download is, by type: label, icon and tile colours. */
 const KINDS = {
@@ -165,6 +166,8 @@ export function ResultCard({
             </Button>
           )}
         </div>
+
+        {!expired && <ShareLinkPanel task={task} />}
 
         {remaining !== null && !expired && (
           <p

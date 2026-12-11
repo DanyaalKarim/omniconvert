@@ -61,7 +61,8 @@ describe.skipIf(!testDatabaseUrl)('auth and guest sessions API', () => {
         plan: 'free',
         themePreference: 'system',
       });
-      expect(JSON.stringify(res.body)).not.toMatch(/password|hash/i);
+      // signInMethods says whether a password exists; the hash itself must never appear.
+      expect(JSON.stringify(res.body)).not.toMatch(/password_?hash|\$2[aby]\$/i);
 
       const cookie = cookieNamed(res, 'oc_auth');
       expect(cookie).toMatch(/HttpOnly/);

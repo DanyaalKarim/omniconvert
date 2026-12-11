@@ -12,12 +12,14 @@
     "start": "node index.js",
     "dev": "node --watch index.js",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "test:golden": "vitest run test/golden"
   },
   "dependencies": {
     "@napi-rs/canvas": "^1.2.1",
     "@neslinesli93/qpdf-wasm": "^0.3.1",
     "@omniconvert/server": "0.1.0",
+    "@sentry/node": "^11.26.0",
     "bullmq": "^6.7.13",
     "dotenv": "^18.0.10",
     "ioredis": "^6.1.1",

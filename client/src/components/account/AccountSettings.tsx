@@ -1,8 +1,9 @@
 'use client';
 /**
  * Account settings — OC-UXD-001 §7.9, SRS FR-AUTH-13, FR-AUTH-14.
- * Tabs: Profile (display name) · Appearance (System / Light / Dark with previews) · Plan ·
- * Privacy & data (what is kept, and the Delete account danger zone).
+ * Tabs: Profile (display name) · Security (password, sign-in methods) · Appearance (System /
+ * Light / Dark with previews) · Plan (upgrade, manage, renewal) · Privacy & data (what is kept,
+ * and the Delete account danger zone). `?tab=plan` opens a tab directly.
  * Each section saves on its own; leaving with an unsaved name asks first (error prevention).
  * Deleting the account requires typing the account email (type-to-confirm).
  */
@@ -12,6 +13,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import {
   Check,
   Crown,
+  KeyRound,
   Monitor,
   Moon,
   Palette,
@@ -20,12 +22,15 @@ import {
   TriangleAlert,
   UserRound,
 } from 'lucide-react';
-import type { ThemePreference, User } from '@/lib/types';
+import type { Subscription, ThemePreference, User } from '@/lib/types';
+import { TextField } from '@/components/ui/TextField';
+import { useBillingAvailable, useUpgrade } from '@/components/billing/useUpgrade';
 import { ApiError, api } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { Badge } from '@/components/ui/Badge';
 import { Button, ButtonLink } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/Toast';
 import { useTheme } from '@/components/layout/ThemeProvider';
 import { Avatar } from '@/components/layout/AccountMenu';
@@ -33,6 +38,7 @@ import { useRequireUser } from './useRequireUser';
 
 const TABS = [
   { key: 'profile', label: 'Profile', Icon: UserRound },
+  { key: 'security', label: 'Security', Icon: KeyRound },
   { key: 'appearance', label: 'Appearance', Icon: Palette },
   { key: 'plan', label: 'Plan', Icon: Crown },
   { key: 'privacy', label: 'Privacy & data', Icon: ShieldCheck },
@@ -315,16 +321,239 @@ function AppearanceSection({ onSaved }: { onSaved: (preference: ThemePreference)
   );
 }
 
+/* ---------- Security ---------- */
+
+function SignOutEverywhere({ onDone }: { onDone: () => void }) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <Panel
+      title="Sign out of all devices"
+      description="Ends every session of this account, including this one. Use it if you signed in on a shared computer or lost a device."
+    >
+      <Button variant="secondary" onClick={() => setConfirming(true)}>
+        Sign out everywhere
+      </Button>
+      {error && (
+        <p className="mt-3 text-sm text-danger-fg" role="alert">
+          {error}
+        </p>
+      )}
+      <ConfirmDialog
+        open={confirming}
+        title="Sign out of all devices?"
+        description="You'll need to log in again on every device, including this one."
+        confirmLabel="Sign out everywhere"
+        busyLabel="Signing out…"
+        busy={busy}
+        onCancel={() => setConfirming(false)}
+        onConfirm={async () => {
+          setBusy(true);
+          try {
+            await api.logoutEverywhere();
+            onDone();
+          } catch (err) {
+            setError((err as ApiError).message);
+            setBusy(false);
+            setConfirming(false);
+          }
+        }}
+      />
+    </Panel>
+  );
+}
+
+function SecuritySection({
+  user,
+  onSaved,
+  onSignedOut,
+}: {
+  user: User;
+  onSaved: (user: User) => void;
+  onSignedOut: () => void;
+}) {
+  const hasPassword = user.signInMethods?.password ?? true;
+  const google = user.signInMethods?.google ?? false;
+  const [current, setCurrent] = useState('');
+  const [next, setNext] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [errors, setErrors] = useState<Partial<Record<'current' | 'next' | 'confirm', string>>>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    const found: typeof errors = {};
+    if (hasPassword && !current) found.current = 'Enter your current password.';
+    if (next.length < 8) found.next = 'Use at least 8 characters.';
+    else if (hasPassword && next === current) found.next = 'Choose a different password.';
+    if (confirm !== next) found.confirm = 'The two passwords don’t match.';
+    setErrors(found);
+    setFormError(null);
+    setSaved(false);
+    if (Object.keys(found).length > 0) return;
+    setSaving(true);
+    try {
+      const { user: updated } = await api.changePassword(next, hasPassword ? current : undefined);
+      onSaved(updated);
+      setCurrent('');
+      setNext('');
+      setConfirm('');
+      setSaved(true);
+    } catch (err) {
+      const apiError = err as ApiError;
+      const details = Array.isArray(apiError.details)
+        ? (apiError.details as { field?: string; message?: string }[])
+        : [];
+      const fieldErrors: typeof errors = {};
+      for (const detail of details) {
+        if (detail.field === 'currentPassword') fieldErrors.current = detail.message;
+        if (detail.field === 'newPassword') fieldErrors.next = detail.message;
+      }
+      if (Object.keys(fieldErrors).length > 0) setErrors(fieldErrors);
+      else setFormError(apiError.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <Panel
+        title={hasPassword ? 'Change password' : 'Set a password'}
+        description={
+          hasPassword
+            ? 'Changing it signs you out on every other device.'
+            : 'You sign in with Google. Add a password to also sign in with your email.'
+        }
+      >
+        <form onSubmit={save} noValidate className="max-w-md space-y-5">
+          {formError && <Callout tone="danger" role="alert" title={formError} />}
+          {hasPassword && (
+            <TextField
+              label="Current password"
+              type="password"
+              name="current-password"
+              autoComplete="current-password"
+              value={current}
+              onChange={setCurrent}
+              error={errors.current}
+            />
+          )}
+          <TextField
+            label="New password"
+            type="password"
+            name="new-password"
+            autoComplete="new-password"
+            value={next}
+            onChange={setNext}
+            error={errors.next}
+            hint="At least 8 characters. Avoid common passwords."
+          />
+          <TextField
+            label="Confirm new password"
+            type="password"
+            name="confirm-password"
+            autoComplete="new-password"
+            value={confirm}
+            onChange={setConfirm}
+            error={errors.confirm}
+          />
+          <div className="flex items-center gap-4">
+            <Button type="submit" loading={saving} loadingText="Saving…">
+              {hasPassword ? 'Change password' : 'Set password'}
+            </Button>
+            {saved && (
+              <span
+                className="inline-flex items-center gap-1.5 text-sm font-medium text-success-fg"
+                role="status"
+              >
+                <Check aria-hidden="true" size={16} /> Password saved
+              </span>
+            )}
+          </div>
+        </form>
+      </Panel>
+      <Panel title="Sign-in methods" description="Ways you can get into this account.">
+        <ul className="divide-y divide-line text-sm">
+          {[
+            ['Email and password', hasPassword],
+            ['Google', google],
+          ].map(([label, on]) => (
+            <li key={label as string} className="flex items-center justify-between gap-4 py-3">
+              <span className="font-medium text-ink">{label}</span>
+              {on ? (
+                <Badge tone="new">Connected</Badge>
+              ) : (
+                <span className="text-ink-subtle">Not set up</span>
+              )}
+            </li>
+          ))}
+        </ul>
+      </Panel>
+      <SignOutEverywhere onDone={onSignedOut} />
+    </div>
+  );
+}
+
 /* ---------- Plan ---------- */
 
-function PlanSection({ user }: { user: User }) {
+const longDate = new Intl.DateTimeFormat(undefined, {
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+});
+
+function PlanSection({ user, notice }: { user: User; notice: string | null }) {
   const premium = user.plan === 'premium';
+  const available = useBillingAvailable();
+  const { pending, error, checkout, portal } = useUpgrade();
+  const [subscription, setSubscription] = useState<Subscription | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .subscription()
+      .then((result) => active && setSubscription(result.subscription))
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [user.plan]);
+
+  const ends = subscription?.currentPeriodEnd
+    ? longDate.format(new Date(subscription.currentPeriodEnd))
+    : null;
+
   return (
-    <Panel title="Plan" description="What your plan includes.">
+    <Panel title="Plan" description="What your plan includes, and your subscription.">
+      {notice === 'upgraded' && premium && (
+        <Callout tone="success" title="Welcome to Premium" className="mb-6">
+          Your new limits apply straight away.
+        </Callout>
+      )}
+      {notice === 'cancelled' && (
+        <Callout tone="info" title="Subscription cancelled" className="mb-6">
+          {ends
+            ? `Premium stays on until ${ends}, then your account moves to Free.`
+            : 'Your account moves to Free at the end of the period.'}
+        </Callout>
+      )}
       <div className="flex flex-wrap items-center gap-3">
         <p className="font-display text-2xl font-bold text-ink">{premium ? 'Premium' : 'Free'}</p>
         {premium ? <Badge tone="premium">Premium</Badge> : <Badge tone="new">Current plan</Badge>}
       </div>
+      {premium && subscription && (
+        <p className="mt-2 text-sm text-ink-muted" role="status">
+          {subscription.status === 'past_due'
+            ? 'Your last payment didn’t go through. Update your payment method to keep Premium.'
+            : subscription.cancelAtPeriodEnd
+              ? `Cancelled · Premium until ${ends ?? 'the end of the period'}`
+              : `${subscription.interval === 'year' ? 'Yearly' : 'Monthly'} · renews ${ends ?? 'automatically'}`}
+        </p>
+      )}
       <ul className="mt-5 grid gap-2 text-sm text-ink-muted sm:grid-cols-2">
         {(premium
           ? [
@@ -346,16 +575,62 @@ function PlanSection({ user }: { user: User }) {
           </li>
         ))}
       </ul>
-      {!premium && (
+      {premium ? (
+        subscription && (
+          <Button
+            variant="secondary"
+            className="mt-6"
+            loading={pending === 'portal'}
+            loadingText="Opening…"
+            onClick={portal}
+          >
+            Manage subscription
+          </Button>
+        )
+      ) : (
         <div className="mt-6 rounded-lg bg-neutral-950 p-5 text-white ring-1 ring-gold-500/50">
           <p className="inline-flex items-center gap-1.5 type-overline text-gold-400">
-            <Crown aria-hidden="true" size={14} /> Premium · coming soon
+            <Crown aria-hidden="true" size={14} /> Premium
           </p>
           <p className="mt-2 text-sm text-neutral-300">
-            Bigger files, batch conversion and priority processing. Payments open in a later
-            release; nothing is charged today.
+            Files up to 500 MB, no daily limit, priority processing and a year of history.
           </p>
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <Button
+              variant="premium"
+              loading={pending === 'year'}
+              loadingText="Opening checkout…"
+              disabled={available === false}
+              disabledReason={available === false ? 'Payments are not open yet' : undefined}
+              onClick={() => checkout('year')}
+            >
+              Upgrade yearly
+            </Button>
+            <Button
+              variant="ghost"
+              className="text-white hover:bg-white/10"
+              loading={pending === 'month'}
+              loadingText="Opening checkout…"
+              disabled={available === false}
+              onClick={() => checkout('month')}
+            >
+              Monthly
+            </Button>
+            <Link href="/pricing" className="text-sm font-semibold text-gold-400 hover:underline">
+              Compare plans
+            </Link>
+          </div>
+          {available === false && (
+            <p className="mt-3 text-sm text-neutral-400">
+              Payments open soon. Nothing is charged today.
+            </p>
+          )}
         </div>
+      )}
+      {error && (
+        <p className="mt-3 text-sm text-danger-fg" role="alert">
+          {error}
+        </p>
       )}
     </Panel>
   );
@@ -476,6 +751,18 @@ export function AccountSettings() {
   const [leaving, setLeaving] = useState(false);
   const { user, loading, setUser } = useRequireUser('/account', !leaving);
   const [tab, setTab] = useState<TabKey>('profile');
+  const [billingNotice, setBillingNotice] = useState<string | null>(null);
+
+  // ?tab=plan (from checkout, the header or the palette) opens that tab; ?billing= says why.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const requested = params.get('tab');
+    const match = TABS.find((candidate) => candidate.key === requested);
+    // Reading the address happens once, after the first render (it is not known on the server).
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (match) setTab(match.key);
+    setBillingNotice(params.get('billing'));
+  }, []);
   const [dirty, setDirty] = useState(false);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const baseId = useId();
@@ -586,7 +873,19 @@ export function AccountSettings() {
                 onSaved={(themePreference) => setUser({ ...signedInUser, themePreference })}
               />
             )}
-            {key === 'plan' && <PlanSection user={signedInUser} />}
+            {key === 'security' && (
+              <SecuritySection
+                user={signedInUser}
+                onSaved={(updated) => setUser({ ...signedInUser, ...updated })}
+                onSignedOut={() => {
+                  setLeaving(true);
+                  setUser(null);
+                  push({ tone: 'success', title: 'Signed out on every device' });
+                  router.replace('/login');
+                }}
+              />
+            )}
+            {key === 'plan' && <PlanSection user={signedInUser} notice={billingNotice} />}
             {key === 'privacy' && (
               <PrivacySection
                 user={signedInUser}

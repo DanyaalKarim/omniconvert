@@ -20,6 +20,17 @@ try {
   throw err;
 }
 
+const {
+  initErrorTracking,
+  flushErrorTracking,
+} = require('@omniconvert/server/src/utils/errorTracking');
+
+initErrorTracking({
+  dsn: config.sentryDsn,
+  environment: process.env.NODE_ENV || 'development',
+  service: 'worker',
+});
+
 const IORedis = require('ioredis');
 const { Worker, Queue } = require('bullmq');
 const logger = require('@omniconvert/server/src/utils/logger');
@@ -133,6 +144,7 @@ async function shutdown(signal) {
   await Promise.all(workers.map((worker) => worker.close()));
   connection.disconnect();
   await db.end().catch(() => {});
+  await flushErrorTracking().catch(() => {});
   process.exit(0);
 }
 process.on('SIGINT', () => shutdown('SIGINT'));

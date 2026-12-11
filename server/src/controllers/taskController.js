@@ -7,6 +7,7 @@
 const { HttpError } = require('../utils/httpError');
 const { seal } = require('../utils/secretBox');
 const { sendSuccess } = require('../utils/respond');
+const { streamFile } = require('../utils/download');
 const { ownerOf } = require('../services/fileService');
 const { hashIp } = require('../services/guestService');
 const { TASK_TOOLS } = require('../config/tools');
@@ -24,12 +25,6 @@ const {
 } = require('../services/taskService');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/** RFC 6266 download name: a plain ASCII fallback plus the exact UTF-8 name. */
-function contentDisposition(name) {
-  const fallback = name.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
-  return `attachment; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(name)}`;
-}
 
 function createTaskController({ db, storage, queue, config }) {
   const requireServices = () => {
@@ -141,15 +136,7 @@ function createTaskController({ db, storage, queue, config }) {
       );
     }
 
-    const body = await storage.getObjectStream(output.object_key);
-    res.setHeader('Content-Type', output.mime_type);
-    res.setHeader('Content-Length', String(output.size_bytes));
-    res.setHeader('Content-Disposition', contentDisposition(output.original_name));
-    res.setHeader('Cache-Control', 'private, no-store');
-    for await (const chunk of body) {
-      if (!res.write(chunk)) await new Promise((resolve) => res.once('drain', resolve));
-    }
-    res.end();
+    await streamFile(res, storage, output);
   }
 
   /** Shared by "Delete now" and deleting a history row. */
@@ -211,7 +198,31 @@ function createTaskController({ db, storage, queue, config }) {
     res.status(204).end();
   }
 
-  return { requireTaskTool, create, show, download, remove, history, removeHistoryRow };
+  /** "Clear all history": every finished task and its files. Running tasks are left alone. */
+  async function clearHistory(req, res) {
+    requireServices();
+    const { rows } = await db.query(
+      `SELECT * FROM history WHERE user_id = $1 AND status NOT IN ('queued', 'processing')`,
+      [req.user.id]
+    );
+    for (const task of rows) await deleteTaskFiles({ db, storage, task });
+    if (rows.length > 0) {
+      await db.query('DELETE FROM history WHERE id = ANY($1::uuid[])', [rows.map((t) => t.id)]);
+    }
+    req.log?.info({ userId: req.user.id, removed: rows.length }, 'history cleared');
+    sendSuccess(res, { removed: rows.length });
+  }
+
+  return {
+    requireTaskTool,
+    create,
+    show,
+    download,
+    remove,
+    history,
+    removeHistoryRow,
+    clearHistory,
+  };
 }
 
 module.exports = { createTaskController };

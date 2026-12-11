@@ -26,6 +26,7 @@ function createTaskRouter({ db, storage, queue, config, ensureGuestSession, task
   router.delete('/tasks/:id', tasks.remove);
 
   router.get('/history', requireUser, tasks.history);
+  router.delete('/history', requireUser, tasks.clearHistory);
   router.delete('/history/:id', requireUser, tasks.removeHistoryRow);
 
   return router;

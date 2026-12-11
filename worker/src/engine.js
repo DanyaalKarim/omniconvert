@@ -15,6 +15,7 @@ const path = require('path');
 const { pipeline } = require('stream/promises');
 const { limitsFor } = require('@omniconvert/server/src/config/plans');
 const { ProcessingError } = require('./errors');
+const { captureError } = require('@omniconvert/server/src/utils/errorTracking');
 
 const RETENTION = "interval '2 hours'";
 
@@ -175,7 +176,10 @@ async function processTask({
       ? err.message
       : 'Something went wrong while processing. Please try again.';
     if (known) log?.warn({ code }, 'task failed');
-    else log?.error({ err: err.message }, 'task failed unexpectedly');
+    else {
+      log?.error({ err: err.message }, 'task failed unexpectedly');
+      captureError(err, { taskId }); // NFR-OBS-03: never the file names or options
+    }
 
     for (const key of storedKeys) await storage.deleteObject(key).catch(() => {});
     await db.query(

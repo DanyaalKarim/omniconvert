@@ -2,12 +2,13 @@
 /**
  * Header — OC-UXD-001 §5.6: 72 px, becomes a 64 px glass bar after 8 px of scroll.
  * Logo · top tools · "All tools" mega-menu (opens on click, Esc / outside click closes,
- * search at the top) · theme · Log in / Sign up or the account menu.
+ * search at the top) · search (command palette, Ctrl/⌘+K) · theme · Log in / Sign up or the
+ * account menu.
  * Mobile: logo + menu button opening a full-height sheet.
  */
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, LayoutDashboard, LogOut, Menu, Search, UserRound, X } from 'lucide-react';
 import type { Catalogue, Tool } from '@/lib/types';
 import { ToolGlyph } from '@/lib/icons';
@@ -18,6 +19,8 @@ import { ThemeToggle } from './ThemeToggle';
 import { useSession } from './SessionProvider';
 import { AccountMenu, Avatar } from './AccountMenu';
 import { cn } from '@/lib/cn';
+import { searchTools } from '@/lib/search';
+import { CommandPalette, useCommandPaletteShortcut } from './CommandPalette';
 
 function useScrolled(threshold = 8) {
   const [scrolled, setScrolled] = useState(false);
@@ -48,10 +51,45 @@ function ToolMenuLink({ tool, onNavigate }: { tool: Tool; onNavigate: () => void
 }
 
 function filterTools(tools: Tool[], query: string) {
-  const q = query.trim().toLowerCase();
-  if (!q) return tools;
-  return tools.filter(
-    (tool) => tool.name.toLowerCase().includes(q) || tool.summary.toLowerCase().includes(q)
+  return query.trim() ? searchTools(tools, query) : tools;
+}
+
+/** Opens the command palette; shows the shortcut for this platform once it is known. */
+function SearchButton({ onOpen, compact = false }: { onOpen: () => void; compact?: boolean }) {
+  const [mac, setMac] = useState<boolean | null>(null);
+  useEffect(() => {
+    // The platform is only known in the browser.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setMac(/Mac|iPhone|iPad/.test(navigator.platform));
+  }, []);
+  if (compact) {
+    return (
+      <button
+        type="button"
+        aria-label="Search tools"
+        aria-keyshortcuts="Control+K Meta+K"
+        onClick={onOpen}
+        className="grid size-11 place-items-center rounded-md text-ink hover:bg-sunken"
+      >
+        <Search aria-hidden="true" size={20} />
+      </button>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-keyshortcuts="Control+K Meta+K"
+      className="inline-flex h-10 items-center gap-2 rounded-md bg-sunken/70 pr-2 pl-3 text-sm text-ink-muted ring-1 ring-line transition-colors hover:text-ink hover:ring-line-strong"
+    >
+      <Search aria-hidden="true" size={16} />
+      Search
+      {mac !== null && (
+        <kbd className="ml-3 rounded-sm bg-surface px-1.5 py-0.5 font-sans text-xs text-ink-subtle ring-1 ring-line dark:bg-raised">
+          {mac ? '⌘K' : 'Ctrl K'}
+        </kbd>
+      )}
+    </button>
   );
 }
 
@@ -169,6 +207,13 @@ export function Header({ catalogue }: { catalogue: Catalogue }) {
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const openPalette = useCallback(() => {
+    setMenuOpen(false);
+    setSheetOpen(false);
+    setPaletteOpen(true);
+  }, []);
+  useCommandPaletteShortcut(openPalette);
   const menuRoot = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const topTools = catalogue.tools.filter((tool) => tool.status === 'available').slice(0, 4);
@@ -230,12 +275,13 @@ export function Header({ catalogue }: { catalogue: Catalogue }) {
         </Link>
 
         <nav aria-label="Main" className="hidden flex-1 items-center gap-1 lg:flex">
-          {topTools.map((tool) => (
+          {topTools.map((tool, index) => (
             <Link
               key={tool.slug}
               href={`/tools/${tool.slug}`}
               aria-current={pathname === `/tools/${tool.slug}` ? 'page' : undefined}
-              className="rounded-md px-3 py-2 text-[15px] font-medium text-ink-muted transition-colors hover:bg-sunken hover:text-ink aria-[current=page]:text-ink"
+              // The fourth link waits for 1280 px, so "Log in" and "Sign up" fit at 1024 px.
+              className={`${index > 2 ? 'hidden xl:inline-flex' : ''} rounded-md px-3 py-2 text-[15px] font-medium whitespace-nowrap text-ink-muted transition-colors hover:bg-sunken hover:text-ink aria-[current=page]:text-ink`}
             >
               {tool.name}
             </Link>
@@ -246,7 +292,7 @@ export function Header({ catalogue }: { catalogue: Catalogue }) {
             aria-expanded={menuOpen}
             aria-controls="all-tools-menu"
             onClick={() => setMenuOpen((value) => !value)}
-            className="inline-flex items-center gap-1 rounded-md px-3 py-2 text-[15px] font-medium text-ink-muted transition-colors hover:bg-sunken hover:text-ink aria-expanded:text-ink"
+            className="inline-flex items-center gap-1 rounded-md px-3 py-2 text-[15px] font-medium whitespace-nowrap text-ink-muted transition-colors hover:bg-sunken hover:text-ink aria-expanded:text-ink"
           >
             All tools
             <ChevronDown
@@ -258,11 +304,18 @@ export function Header({ catalogue }: { catalogue: Catalogue }) {
         </nav>
 
         <div className="ml-auto hidden items-center gap-2 lg:flex">
+          <span className="xl:hidden">
+            <SearchButton onOpen={openPalette} compact />
+          </span>
+          <span className="hidden xl:inline-flex">
+            <SearchButton onOpen={openPalette} />
+          </span>
           <ThemeToggle />
           <AccountArea />
         </div>
 
         <div className="ml-auto flex items-center gap-1 lg:hidden">
+          <SearchButton onOpen={openPalette} compact />
           <ThemeToggle />
           <button
             type="button"
@@ -320,6 +373,11 @@ export function Header({ catalogue }: { catalogue: Catalogue }) {
           </div>
         </div>
       )}
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        catalogue={catalogue}
+      />
     </header>
   );
 }

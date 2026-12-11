@@ -40,6 +40,7 @@ function loadWorkerConfig(env = process.env) {
     nodeEnv: env.NODE_ENV || 'development',
     databaseUrl: env.DATABASE_URL,
     redisUrl: env.REDIS_URL,
+    sentryDsn: env.SENTRY_DSN?.trim() || null,
     gotenbergUrl: env.GOTENBERG_URL || null,
     // Opens the sealed passwords Protect / Unlock PDF jobs carry; must match the API's value.
     taskSecretKey:

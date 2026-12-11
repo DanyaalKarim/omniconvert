@@ -4,6 +4,11 @@
  */
 import type {
   Account,
+  BillingInterval,
+  BillingPlans,
+  PublicShare,
+  ShareLink,
+  Subscription,
   Catalogue,
   HistoryPage,
   Task,
@@ -89,6 +94,7 @@ export const api = {
       body: JSON.stringify({ email, password, ...(name ? { name } : {}) }),
     }),
   logout: () => request<void>('/auth/logout', { method: 'POST' }),
+  logoutEverywhere: () => request<void>('/auth/logout-all', { method: 'POST' }),
   deleteFile: (id: string) => request<void>(`/files/${id}`, { method: 'DELETE' }),
   createTask: (tool: string, fileIds: string[], options: TaskOptions) =>
     request<{ task: Task }>(`/tools/${tool}/tasks`, {
@@ -107,6 +113,43 @@ export const api = {
     return request<HistoryPage>(`/history${search ? `?${search}` : ''}`);
   },
   deleteHistory: (id: string) => request<void>(`/history/${id}`, { method: 'DELETE' }),
+  clearHistory: () => request<{ removed: number }>('/history', { method: 'DELETE' }),
+
+  // Phase 13: sign-in methods, Google, passwords and share links
+  providers: () =>
+    request<{ providers: { password: boolean; google: boolean } }>('/auth/providers'),
+  /** A full-page navigation, not fetch: Google's pages must open in the browser itself. */
+  googleStartUrl: (next?: string) =>
+    `${API_URL}/auth/google/start${next ? `?redirect=${encodeURIComponent(next)}` : ''}`,
+  changePassword: (newPassword: string, currentPassword?: string) =>
+    request<{ user: User }>('/account/password', {
+      method: 'POST',
+      body: JSON.stringify({ newPassword, ...(currentPassword ? { currentPassword } : {}) }),
+    }),
+  shareTask: (taskId: string) =>
+    request<{ share: ShareLink }>(`/tasks/${taskId}/share`, { method: 'POST' }),
+  stopSharing: (taskId: string) => request<void>(`/tasks/${taskId}/share`, { method: 'DELETE' }),
+  share: (token: string) => request<{ share: PublicShare }>(`/shares/${encodeURIComponent(token)}`),
+  shareDownloadUrl: (token: string) => `${API_URL}/shares/${encodeURIComponent(token)}/download`,
+
+  // Phase 14: Premium
+  billingPlans: () => request<BillingPlans>('/billing/plans'),
+  subscription: () =>
+    request<{ plan: User['plan']; billingAvailable: boolean; subscription: Subscription | null }>(
+      '/billing/subscription'
+    ),
+  checkout: (interval: BillingInterval) =>
+    request<{ url: string }>('/billing/checkout', {
+      method: 'POST',
+      body: JSON.stringify({ interval }),
+    }),
+  billingPortal: () => request<{ url: string }>('/billing/portal', { method: 'POST' }),
+  mockComplete: (interval: BillingInterval) =>
+    request<{ result: string }>('/billing/mock/complete', {
+      method: 'POST',
+      body: JSON.stringify({ interval }),
+    }),
+  mockCancel: () => request<{ result: string }>('/billing/mock/cancel', { method: 'POST' }),
   updateAccount: (changes: { name?: string | null; themePreference?: ThemePreference }) =>
     request<{ user: User }>('/account', { method: 'PATCH', body: JSON.stringify(changes) }),
   deleteAccount: (confirmEmail: string) =>
