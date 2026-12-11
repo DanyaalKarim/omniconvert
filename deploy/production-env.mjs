@@ -7,6 +7,8 @@
  *                                           secret values.
  *   node deploy/production-env.mjs render   prints the values to paste into Render's Blueprint
  *                                           form. Run it yourself; the output contains secrets.
+ *                                           Render generates TASK_SECRET_KEY; copy it into
+ *                                           worker.env if you add a separate worker later.
  */
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -46,16 +48,14 @@ if (command === 'worker') {
     `Wrote ${workerPath} (${Object.keys(values).length} values set; contents not shown).`
   );
 } else if (command === 'render') {
-  const worker = read(workerPath);
-  if (!worker.TASK_SECRET_KEY)
-    throw new Error('Run "node deploy/production-env.mjs worker" first.');
+  const missing = SHARED.filter((key) => !local[key]);
+  if (missing.length) throw new Error(`server/.env is missing ${missing.join(', ')}`);
   const web = process.argv[3] || 'https://omniconvert-web.onrender.com';
   const api = process.argv[4] || 'https://omniconvert-api.onrender.com';
   const rows = [
     ['omniconvert-api', 'CLIENT_URL', web],
     ['omniconvert-api', 'API_PUBLIC_URL', web],
     ...SHARED.map((key) => ['omniconvert-api', key, local[key]]),
-    ['omniconvert-api', 'TASK_SECRET_KEY', worker.TASK_SECRET_KEY],
     ['omniconvert-web', 'NEXT_PUBLIC_SITE_URL', web],
     ['omniconvert-web', 'API_PROXY_TARGET', `${api}/api/v1`],
     ['omniconvert-web', 'API_URL', `${api}/api/v1`],

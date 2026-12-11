@@ -4,29 +4,34 @@ Document: OC-DEP-001 · Implements OC-SRS-001 v1.1 §2.4, §5, Appendix D
 
 There are two ways to put OmniConvert online:
 
-- **§A — Free (current):** Render free plan for the website and API, an Oracle Cloud Always Free VM for the worker and Gotenberg. No custom domain, no monthly bill.
+- **§A — Free (current):** everything on Render's free plan, no card and no custom domain. 27 of 32 tools; the 5 Office tools wait for a machine with more memory (§A.5).
 - **§1–§5 — Paid, with your own domain:** Render paid plans and Vercel (`deploy/render-paid.yaml`).
 
 ---
 
-## A. Free deployment: Render + Oracle Cloud
+## A. Free deployment: Render only (no card)
 
-| Part                      | Where                                           | Notes                                                    |
-| ------------------------- | ----------------------------------------------- | -------------------------------------------------------- |
-| Website (`client/`)       | Render free web service `omniconvert-web`       | Also forwards `/api/v1/*` to the API (same address)       |
-| API (`server/`)           | Render free web service `omniconvert-api`       | Runs migrations on start                                 |
-| Worker (`worker/`)        | Oracle Cloud VM, Docker                         | All 32 tools, 2-hour clean-up jobs                       |
-| Office engine (Gotenberg) | Same Oracle VM, Docker, private network only    | Word / Excel / PowerPoint / HTML → PDF, PDF/A             |
-| Database / queue / files  | Neon · Upstash Redis · Backblaze B2             | Already set up                                           |
+| Part                     | Where                                     | Notes                                                       |
+| ------------------------ | ----------------------------------------- | ----------------------------------------------------------- |
+| Website (`client/`)      | Render free web service `omniconvert-web` | Also forwards `/api/v1/*` to the API (same address)          |
+| API + worker             | Render free web service `omniconvert-api` | Worker runs inside the API process (`EMBEDDED_WORKER=true`) |
+| Office engine (Gotenberg)| Not running                               | 5 tools shown as temporarily unavailable                    |
+| Database / queue / files | Neon · Upstash Redis · Backblaze B2       | Already set up (free plans, no card)                        |
 
 ```
  Browser ──https──▶ omniconvert-web.onrender.com ──/api/v1──▶ omniconvert-api.onrender.com
-                                                                │          │          │
-                                                              Neon     Upstash    Backblaze B2
-                                                                │          │          │
-                         Oracle VM (no open ports) ── worker ───┴──────────┴──────────┘
-                                                        └── gotenberg (Docker network only)
+                     (Next.js, SEO pages, proxy)                (Express API + worker)
+                                                                  │        │        │
+                                                                Neon   Upstash   Backblaze B2
 ```
+
+**What works:** 27 of the 32 tools. **Temporarily unavailable:** Word → PDF, Excel → PDF,
+PowerPoint → PDF, HTML → PDF and PDF → PDF/A. They need LibreOffice/Chromium (Gotenberg), which
+needs about 2 GB of memory; Render's free services have 512 MB, and every free host with more
+memory (Oracle Cloud, Koyeb, Fly.io, Google Cloud Run) asks for a card. `OFFICE_TOOLS_DISABLED=true`
+marks them as unavailable in the catalogue and the API refuses them with
+`TOOL_TEMPORARILY_UNAVAILABLE`, instead of letting tasks fail. Translate PDF still gives Word files;
+its PDF output needs Gotenberg too.
 
 **Why the website forwards the API.** `onrender.com` is on the Public Suffix List, so browsers treat
 `omniconvert-web.onrender.com` and `omniconvert-api.onrender.com` as unrelated sites and refuse the
@@ -35,98 +40,83 @@ API's sign-in and guest cookies. With `API_PROXY_TARGET` set, the browser only t
 redirects and cookies included). The visitor's address is passed on in a header that the API trusts
 only with the shared `WEB_PROXY_KEY`.
 
-**Why Oracle for the worker.** Render's free plan has no background workers and gives 512 MB, while
-LibreOffice needs about 2 GB. Oracle's Always Free Ampere VM has 4 cores and 24 GB, and the worker
-only makes outgoing connections, so nothing on the VM is exposed (no Ngrok needed).
-
 **Limits of the free plan**
 
-- Render free services sleep after 15 minutes without visitors. The first visit after that takes
-  about a minute. Jobs still run (the worker is always on), and the 2-hour deletion keeps working.
-- Oracle may reclaim an Always Free VM that stays almost idle for 7 days. If that happens, create a
-  new VM and run §A.4 again (about 15 minutes). Upgrading the Oracle account to Pay As You Go stops
-  reclamation and is still free within the Always Free limits.
+- Free services sleep after 15 minutes without visitors; the first visit after that takes about a
+  minute while both wake up. While the API sleeps, its worker sleeps too: queued work and the 2-hour
+  clean-up resume when it wakes. The Backblaze lifecycle rule (1 day) is the safety net.
+- 750 free instance hours a month are shared by both services; sleeping keeps them within it.
+- One job of each kind runs at a time (`WORKER_*_CONCURRENCY=1`). Measured locally: the API and
+  worker together use about 130 MB idle and about 155 MB while compressing and converting.
 - Production shares the Neon database, Upstash database and Backblaze bucket used in development.
 
 ### A.1 Accounts (you)
 
-| Account            | Used for                     | Card?                                  |
-| ------------------ | ---------------------------- | -------------------------------------- |
-| GitHub             | Code; Render deploys from it | No                                     |
-| Render             | Website and API              | No (sign up with GitHub)               |
-| Oracle Cloud       | Worker and Gotenberg VM      | Yes, for identity check only           |
-| Neon, Upstash, B2  | Database, queue, files       | Already created                        |
+| Account                 | Used for                        | Card? |
+| ----------------------- | ------------------------------- | ----- |
+| GitHub                  | Code; Render deploys from it    | No    |
+| Render                  | Website, API and worker         | No (sign up with GitHub) |
+| Neon, Upstash, Backblaze| Database, queue, files          | No (already created) |
 
-### A.2 Create the Oracle VM (you, about 15 minutes)
+### A.2 Create both services on Render (you, about 15 minutes)
 
-1. Sign up at <https://www.oracle.com/cloud/free/>. Choose the **home region** carefully, it cannot be
-   changed later: Singapore is closest to the Neon database.
-2. **Compute → Instances → Create instance.**
-   - Image: **Canonical Ubuntu 24.04** (the aarch64 build is picked for Ampere).
-   - Shape: **Ampere → VM.Standard.A1.Flex**, **4 OCPUs, 24 GB memory** (the whole free allowance).
-   - Networking: create a new virtual cloud network with a **public subnet** and **a public IPv4 address**.
-   - SSH keys: **Generate a key pair for me → Save private key**. Save it as
-     `C:\Users\<you>\.ssh\omniconvert-oracle.key`.
-   - Boot volume: the default 50 GB is fine.
-3. **Create**. If Oracle says *Out of capacity*, try another availability domain, or 2 OCPUs / 12 GB.
-4. Note the instance's **public IP address**.
-
-No inbound ports need opening: the worker only connects out.
-
-### A.3 Prepare the production settings (on your computer)
-
-```powershell
-node deploy/production-env.mjs worker
-```
-
-This writes `deploy/oracle/worker.env` (git-ignored) from `server/.env`, with a fresh
-`TASK_SECRET_KEY`. It prints no secrets.
-
-### A.4 Start the worker and Gotenberg on the VM
-
-```powershell
-$ip = "<public IP>"; $key = "$HOME\.ssh\omniconvert-oracle.key"
-scp -i $key deploy/oracle/setup.sh ubuntu@${ip}:~/
-ssh -i $key ubuntu@$ip "sudo mkdir -p /opt/omniconvert/deploy/oracle && sudo chown -R ubuntu /opt/omniconvert"
-scp -i $key deploy/oracle/worker.env ubuntu@${ip}:/opt/omniconvert/deploy/oracle/worker.env
-ssh -i $key ubuntu@$ip "bash setup.sh"
-```
-
-`setup.sh` installs Docker, clones the repository into `/opt/omniconvert` (next to `worker.env`),
-builds both images (5–10 minutes the first time) and starts them with `restart: always`, so they
-come back after a reboot. To deploy new code later: `ssh … "bash setup.sh update"`.
-
-Check: `ssh … "sudo docker compose -f /opt/omniconvert/deploy/oracle/docker-compose.yml logs --tail 20 worker"`
-should show *Gotenberg reachable* and *OmniConvert worker started*.
-
-### A.5 Create the website and API on Render (you)
-
-1. Sign in at <https://dashboard.render.com> with GitHub and allow access to the repository.
-2. **New → Blueprint → `omniconvert`**. Render reads `render.yaml` and lists both services.
-3. Fill the empty fields with the values printed by:
+1. Merge the deployment pull request into `main`.
+2. Sign in at <https://dashboard.render.com> with GitHub and allow access to the `omniconvert`
+   repository.
+3. **New → Blueprint →** pick `omniconvert`, branch `main`. Render reads `render.yaml` and lists
+   `omniconvert-api` and `omniconvert-web`.
+4. In a terminal in the repository, print the values for the form (this shows secrets, so run it
+   yourself and paste each value into the matching field):
 
    ```powershell
    node deploy/production-env.mjs render
    ```
 
-   Leave the Google, Paddle and Sentry fields empty (placeholders; see §2.3–2.5). If Render had to
-   add a suffix to a service address, run the command again with the real addresses:
-   `node deploy/production-env.mjs render https://<web>.onrender.com https://<api>.onrender.com`,
-   and update `CLIENT_URL`, `API_PUBLIC_URL`, `NEXT_PUBLIC_SITE_URL`, `API_PROXY_TARGET` and `API_URL`.
-4. **Apply.** The first build takes about 10 minutes.
+   Leave every other empty field empty: Google, Paddle, Sentry, AI, Translate and signing are
+   placeholders (§2.3–2.6).
+5. **Apply.** The first builds take about 10 minutes.
+6. If Render gave a service a different address (a suffix such as `omniconvert-web-ab12`), run
+   `node deploy/production-env.mjs render https://<web>.onrender.com https://<api>.onrender.com`
+   and update `CLIENT_URL`, `API_PUBLIC_URL` (API) and `NEXT_PUBLIC_SITE_URL`, `API_PROXY_TARGET`,
+   `API_URL` (website) under each service's **Environment** tab, then **Manual Deploy**.
 
-### A.6 Check the live site
+### A.3 Check the live site
 
 1. `https://<web>/api/v1/health` → `"database":"connected","storage":"connected","queue":"connected"`.
-2. Merge two PDFs as a guest; download; *Delete now*.
-3. Word → PDF with a document that has a table and an image: same pages, table and image kept.
-4. Sign up, sign out, sign in. The Dashboard lists the tasks.
+2. Merge two PDFs as a guest; download; *Delete now* → the download link expires.
+3. Compress PDF and PDF → JPG finish; Word → PDF shows *Temporarily unavailable*.
+4. Sign up, sign out, sign in; the Dashboard lists the tasks.
 5. `https://<web>/robots.txt` and `/sitemap.xml` show the live address.
 
-### A.7 Search engines
+### A.4 Search engines
 
-Add the site to Google Search Console (*URL prefix* property, HTML-tag verification can be added to
-the layout metadata) and submit `https://<web>/sitemap.xml`.
+Add the site to Google Search Console (*URL prefix* property) and submit `https://<web>/sitemap.xml`.
+
+### A.5 Later: turning the Office tools on
+
+Needs one machine with at least 2 GB of memory for the worker and Gotenberg. The free options all
+need a card for identity checks; Oracle Cloud's Always Free Ampere VM (4 cores, 24 GB) is the best
+fit, and `deploy/oracle/` is ready for it:
+
+1. Create the VM: Ubuntu 24.04, shape VM.Standard.A1.Flex (4 OCPUs, 24 GB), public IPv4, and save
+   the generated SSH key. No inbound ports are needed: the worker only connects out.
+2. `node deploy/production-env.mjs worker`, then replace `TASK_SECRET_KEY` in
+   `deploy/oracle/worker.env` with the API's value from Render (**Environment** tab).
+3. Copy and start:
+
+   ```powershell
+   $ip = "<public IP>"; $key = "$HOME\.ssh\omniconvert-oracle.key"
+   scp -i $key deploy/oracle/setup.sh ubuntu@${ip}:~/
+   ssh -i $key ubuntu@$ip "sudo mkdir -p /opt/omniconvert/deploy/oracle && sudo chown -R ubuntu /opt/omniconvert"
+   scp -i $key deploy/oracle/worker.env ubuntu@${ip}:/opt/omniconvert/deploy/oracle/worker.env
+   ssh -i $key ubuntu@$ip "bash setup.sh"
+   ```
+
+   The logs (`sudo docker compose -f /opt/omniconvert/deploy/oracle/docker-compose.yml logs worker`)
+   should show *Gotenberg reachable* and *OmniConvert worker started*.
+4. On Render set `OFFICE_TOOLS_DISABLED=false` on both services and `EMBEDDED_WORKER=false` on the
+   API, then redeploy. Oracle may reclaim an Always Free VM that stays almost idle for 7 days;
+   upgrading the account to Pay As You Go prevents that.
 
 ---
 

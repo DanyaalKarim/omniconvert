@@ -12,7 +12,7 @@ const { HttpError } = require('../utils/httpError');
 const { sendSuccess } = require('../utils/respond');
 const { sanitizeFileName } = require('../utils/fileName');
 const { limitsFor } = require('../config/plans');
-const { UPLOAD_TOOLS } = require('../config/tools');
+const { UPLOAD_TOOLS, isToolOffline } = require('../config/tools');
 const { ownerOf, storeUpload, deleteOwnedFile } = require('../services/fileService');
 
 const UPLOAD_DIR = path.join(os.tmpdir(), 'omniconvert-uploads');
@@ -74,6 +74,14 @@ function createFileController({ db, storage }) {
           { field: 'tool', message: 'Unknown or not yet available tool.' },
         ]);
       }
+      if (isToolOffline(tool)) {
+        throw new HttpError(
+          503,
+          'TOOL_TEMPORARILY_UNAVAILABLE',
+          'This tool is temporarily unavailable: its document engine is not running on this server.'
+        );
+      }
+
       if (!tempFile) {
         throw new HttpError(400, 'INVALID_UPLOAD', 'Send exactly one file in the "file" field.');
       }

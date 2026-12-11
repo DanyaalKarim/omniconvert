@@ -563,4 +563,12 @@ const TASK_TOOLS = Object.freeze({
   }),
 });
 
-module.exports = { FILE_TYPES, UPLOAD_TOOLS, TASK_TOOLS, PAGE_RANGES };
+/**
+ * Hosting without the Office engine (free plan, DEPLOYMENT.md §A): OFFICE_TOOLS_DISABLED=true marks
+ * the tools that need Gotenberg as temporarily unavailable instead of letting their tasks fail.
+ */
+function isToolOffline(slug, env = process.env) {
+  return env.OFFICE_TOOLS_DISABLED === 'true' && TASK_TOOLS[slug]?.queue === 'office';
+}
+
+module.exports = { FILE_TYPES, UPLOAD_TOOLS, TASK_TOOLS, PAGE_RANGES, isToolOffline };

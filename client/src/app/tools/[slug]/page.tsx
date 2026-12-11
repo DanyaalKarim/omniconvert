@@ -133,7 +133,9 @@ async function ToolPageBody({ params }: Pick<PageProps<'/tools/[slug]'>, 'params
             <p className="mt-3 type-body-lg text-ink-muted">{tool.summary}</p>
             {!available && (
               <div className="mt-4 flex justify-center">
-                <Badge tone="soon">Coming soon</Badge>
+                <Badge tone="soon">
+                  {tool.status === 'unavailable' ? 'Temporarily unavailable' : 'Coming soon'}
+                </Badge>
               </div>
             )}
           </div>
@@ -146,12 +148,26 @@ async function ToolPageBody({ params }: Pick<PageProps<'/tools/[slug]'>, 'params
                 <span className="mx-auto grid size-14 place-items-center rounded-full bg-primary-50 text-primary-600 dark:bg-primary-950 dark:text-primary-300">
                   <Bell aria-hidden="true" size={26} strokeWidth={1.75} />
                 </span>
-                <h2 className="mt-5 type-h3 text-ink">We’re building {tool.name}</h2>
-                <p className="mt-2 text-ink-muted">
-                  It’s planned {RELEASE_LABEL[tool.release] ?? 'soon'}
-                  {tool.minPlan === 'premium' ? ' as part of Premium' : ''}. In the meantime, these
-                  tools are ready to use:
-                </p>
+                {tool.status === 'unavailable' ? (
+                  <>
+                    <h2 className="mt-5 type-h3 text-ink">
+                      {tool.name} is temporarily unavailable
+                    </h2>
+                    <p className="mt-2 text-ink-muted">
+                      It needs our document engine (LibreOffice), which is not running on this
+                      server right now. Every other tool works as usual, for example:
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <h2 className="mt-5 type-h3 text-ink">We’re building {tool.name}</h2>
+                    <p className="mt-2 text-ink-muted">
+                      It’s planned {RELEASE_LABEL[tool.release] ?? 'soon'}
+                      {tool.minPlan === 'premium' ? ' as part of Premium' : ''}. In the meantime,
+                      these tools are ready to use:
+                    </p>
+                  </>
+                )}
                 <div className="mt-6 flex flex-wrap justify-center gap-3">
                   {readyElsewhere.slice(0, 3).map((other) => (
                     <ButtonLink

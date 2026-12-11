@@ -36,7 +36,7 @@ elif [ "${1:-}" = "update" ]; then
 fi
 
 if [ ! -f "$ENV_FILE" ]; then
-  echo "Missing $ENV_FILE — copy worker.env from your computer first (see DEPLOYMENT.md §A.4)." >&2
+  echo "Missing $ENV_FILE — copy worker.env from your computer first (see DEPLOYMENT.md §A.5)." >&2
   exit 1
 fi
 chmod 600 "$ENV_FILE"

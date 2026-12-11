@@ -104,8 +104,8 @@ export function CommandPalette({
         group: 'Tools',
         icon: <ToolGlyph slug={tool.slug} category={tool.category} size="sm" />,
         badge:
-          tool.status === 'coming_soon' ? (
-            <Badge tone="soon">Soon</Badge>
+          tool.status !== 'available' ? (
+            <Badge tone="soon">{tool.status === 'unavailable' ? 'Unavailable' : 'Soon'}</Badge>
           ) : tool.minPlan === 'premium' ? (
             <Badge tone="premium">Premium</Badge>
           ) : undefined,
