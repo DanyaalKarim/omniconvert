@@ -1,0 +1,5 @@
+[
+  { "source": "invoice.docx", "reference": "invoice.word.pdf" },
+  { "source": "budget.xlsx", "reference": "budget.excel.pdf" },
+  { "source": "pitch.pptx", "reference": "pitch.powerpoint.pdf", "tool": "powerpoint-to-pdf" }
+]

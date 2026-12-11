@@ -139,6 +139,8 @@ export interface User {
   plan: Plan;
   themePreference?: ThemePreference;
   createdAt?: string;
+  /** How this account can sign in (Phase 13). */
+  signInMethods?: { password: boolean; google: boolean };
 }
 
 /** Plan limits and 24-hour usage, from GET /auth/me (SRS §3.9.1, FR-HIS-07). */
@@ -153,6 +155,50 @@ export interface Account {
     [key: string]: unknown;
   };
   usage: { tasksLast24h: number; tasksRemaining: number };
+}
+
+/** A share link, returned once when created (SRS FR-SHR-01). */
+export interface ShareLink {
+  token: string;
+  url: string;
+  expiresAt: string;
+}
+
+/** What a share page may show: the file, never the owner (FR-SHR-02). */
+export interface PublicShare {
+  file: { name: string; mimeType: string; sizeBytes: number; pageCount: number | null };
+  expiresAt: string;
+}
+
+export type BillingInterval = 'month' | 'year';
+
+export interface PlanLimits {
+  maxFileBytes: number;
+  maxTaskBytes: number;
+  maxFilesPerTask: number;
+  tasksPer24h: number;
+  concurrentTasks: number;
+  processingTimeoutSeconds: number;
+  historyDays: number;
+  shareLinks: boolean;
+}
+
+/** GET /billing/plans — prices are placeholders until launch (SRS §3.9.1). */
+export interface BillingPlans {
+  billingAvailable: boolean;
+  prices: {
+    currency: string;
+    month: { amount: number; perMonth: number; label: string };
+    year: { amount: number; perMonth: number; label: string };
+  };
+  plans: Record<'guest' | 'free' | 'premium', PlanLimits>;
+}
+
+export interface Subscription {
+  status: 'active' | 'trialing' | 'past_due' | 'paused' | 'canceled';
+  interval: BillingInterval | null;
+  currentPeriodEnd: string | null;
+  cancelAtPeriodEnd: boolean;
 }
 
 export interface HistoryPage {

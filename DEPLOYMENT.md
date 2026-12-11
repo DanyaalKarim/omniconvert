@@ -41,6 +41,9 @@ in**, and guests lose their files between requests. Buy a domain first (any regi
 | Neon           | Free tier is enough at launch                                                            |
 | Upstash        | Free tier at launch; watch the monthly command count                                     |
 | Backblaze B2   | Pay as you go                                                                            |
+| Google Cloud   | Optional, free: an OAuth client for "Continue with Google" (§2.3)                        |
+| Paddle         | Optional: Premium payments (§2.4). Check that Paddle supports your country first          |
+| Sentry         | Optional, free tier: error tracking (§2.5)                                               |
 
 Check each provider's current prices before you commit.
 
@@ -57,6 +60,8 @@ Check each provider's current prices before you commit.
 - [ ] **New production secrets.** Never reuse the values in your local `server/.env`. Render
       generates `JWT_SECRET`, `GUEST_SESSION_SECRET` and `TASK_SECRET_KEY` for you (see
       `render.yaml`).
+- [ ] **Open items in [SECURITY.md](SECURITY.md).** Read the ASVS review's open items and decide
+      which must be closed before launch.
 - [ ] **Security contact.** Add a real reporting address to the "Found a problem?" section of
       `client/src/app/security/page.tsx` (it currently says one will be published).
 
@@ -105,6 +110,49 @@ them. If Redis is unreachable they fail open, and the general per-instance limit
 
 ---
 
+### 2.3 Optional: Sign in with Google
+
+1. Google Cloud Console → APIs & Services → **OAuth consent screen**: app name, support email,
+   scopes `openid`, `email`, `profile` only.
+2. Credentials → **Create OAuth client ID** → Web application. Authorised redirect URI:
+   `https://api.<your-domain>/api/v1/auth/google/callback` (for local testing also
+   `http://localhost:5000/api/v1/auth/google/callback`).
+3. On `omniconvert-api` set `API_PUBLIC_URL` (`https://api.<your-domain>`), `GOOGLE_CLIENT_ID`
+   and `GOOGLE_CLIENT_SECRET`, then redeploy. The website shows the Google button by itself once
+   the API reports it is configured; with the values empty there is simply no button.
+
+### 2.4 Optional: Premium payments with Paddle
+
+Without these values upgrades stay off: the Pricing page says payments open soon, and nothing
+is charged. Locally, `BILLING_PROVIDER=mock` (the default in development) shows a test checkout
+page instead; the API refuses to start with `mock` in production.
+
+1. Create a **sandbox** account at Paddle first. Catalog → Products → "OmniConvert Premium" with
+   two prices: monthly and yearly (the Pricing page shows $7 / month and $60 / year; change
+   `PREMIUM_PRICES` in `server/src/config/plans.js` if you choose other amounts).
+2. Checkout → Checkout settings → **Default payment link**: `https://<your-domain>/pricing`.
+3. Developer tools → Authentication → **API key** (server-side).
+4. Developer tools → Notifications → **New destination**: URL
+   `https://api.<your-domain>/api/v1/billing/webhook`, events `subscription.created`,
+   `subscription.updated`, `subscription.activated`, `subscription.canceled`,
+   `subscription.past_due`. Copy its **secret key**.
+5. On `omniconvert-api`: `BILLING_PROVIDER=paddle`, `PADDLE_ENVIRONMENT=sandbox`,
+   `PADDLE_API_KEY`, `PADDLE_WEBHOOK_SECRET`, `PADDLE_PRICE_MONTHLY`, `PADDLE_PRICE_YEARLY`.
+6. Test with Paddle's test cards, then repeat steps 1–5 in the live Paddle account and set
+   `PADDLE_ENVIRONMENT=production`.
+
+The plan changes only when a signed webhook arrives, so a checkout that never completes never
+upgrades anyone. Cancelled subscriptions stay Premium until the paid period ends; the worker's
+hourly job then moves them to Free.
+
+### 2.5 Optional: error tracking with Sentry
+
+Create two Sentry projects (Node and Browser). Set `SENTRY_DSN` on the API and worker, and
+`NEXT_PUBLIC_SENTRY_DSN` on Vercel. Reports carry no cookies, bodies, query strings, emails or
+file names (see SECURITY.md).
+
+---
+
 ## 3. Deploy the website on Vercel
 
 1. In Vercel: **Add New → Project**, import `DanyaalKarim/omniconvert`.
@@ -148,6 +196,16 @@ Run these in order after the first deploy. Use a private browser window.
    mobile data. Each should see its own daily count. If both share one count, the proxy setting is
    wrong; contact Render support for the number of proxy hops in front of the service.
 8. **Clean-up:** after two hours, the B2 bucket holds none of the smoke-test files.
+9. **Macros never run (FR-T12-02):** convert the macro test document from the worker tests; the
+   result is a normal PDF and nothing in the logs shows a macro starting.
+10. **Share link:** signed in, finish a task, **Create share link**, open it in another browser,
+    download, then **Stop sharing**: the link now says it no longer works.
+11. **Google** (if set up): "Continue with Google" on the login page signs you in and returns you
+    to the page you started from.
+12. **Premium** (Paddle sandbox): Pricing → Upgrade → pay with a test card. Within a minute,
+    Account → Plan shows Premium. Manage subscription → cancel: Premium stays until the period ends.
+13. **Load:** from your laptop, `npm run loadtest:api -- https://api.<your-domain>` at a quiet
+    time. Every route passes its 300 ms budget.
 
 ---
 
@@ -162,6 +220,8 @@ Run these in order after the first deploy. Use a private browser window.
 | Database backups         | Neon keeps point-in-time history (length depends on the plan).                           |
 | Scale conversions        | Raise `WORKER_LIGHT_CONCURRENCY` / `WORKER_HEAVY_CONCURRENCY` / `WORKER_OFFICE_CONCURRENCY`, or the worker's plan. Heavy jobs (Compress, PDF → JPG) use the most memory. |
 | Rotate `TASK_SECRET_KEY` | Change it on the API (the worker follows). Password tasks queued at that moment fail with "please try again". |
+| Performance checks       | `npm run loadtest:api`, `npm run loadtest:processing` (SECURITY.md has the last results). |
+| Office fidelity          | Collect the golden corpus (worker/test/golden/corpus/README.md), then `npm run test:golden` after every Gotenberg or font change. |
 | Upstash usage            | Upstash console → Usage. An idle worker (three queues) uses about 150,000 commands a month. |
 
 ---
@@ -186,7 +246,9 @@ Accepted for the MVP, planned for v1:
 
 - The website's script policy allows inline scripts, because Next.js streams page data that way.
   Moving to per-request nonces would make every page dynamic.
-- No password change or reset yet.
+
+Phase 15 added the full OWASP ASVS Level 2 review, with its fixes and open items, in
+[SECURITY.md](SECURITY.md).
 
 ---
 

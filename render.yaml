@@ -53,6 +53,30 @@ services:
       # Seals Protect/Unlock passwords inside queue jobs; the worker reads the same value.
       - key: TASK_SECRET_KEY
         generateValue: true
+      # This API's public https address, e.g. https://api.omniconvert.app (Google sign-in).
+      - key: API_PUBLIC_URL
+        sync: false
+      # Optional: Sign in with Google. Leave both empty to hide the button.
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      # Premium billing: "paddle" with the four PADDLE_* values, or empty to keep upgrades off.
+      - key: BILLING_PROVIDER
+        sync: false
+      - key: PADDLE_ENVIRONMENT
+        value: sandbox # switch to production once tested
+      - key: PADDLE_API_KEY
+        sync: false
+      - key: PADDLE_WEBHOOK_SECRET
+        sync: false
+      - key: PADDLE_PRICE_MONTHLY
+        sync: false
+      - key: PADDLE_PRICE_YEARLY
+        sync: false
+      # Optional: error tracking (reports are scrubbed of personal data).
+      - key: SENTRY_DSN
+        sync: false
 
   - type: worker
     name: omniconvert-worker
@@ -85,6 +109,8 @@ services:
           type: web
           name: omniconvert-api
           envVarKey: TASK_SECRET_KEY
+      - key: SENTRY_DSN
+        sync: false
       # Compress PDF and PDF → JPG jobs run at the same time (memory-heavy; default 1).
       - key: WORKER_HEAVY_CONCURRENCY
         value: '1'

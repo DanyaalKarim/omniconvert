@@ -10,7 +10,7 @@
 
 const { HttpError } = require('../utils/httpError');
 const { AUTH_COOKIE, GUEST_COOKIE, setGuestCookie, clearAuthCookie } = require('../utils/cookies');
-const { verifyAccessToken } = require('../services/tokenService');
+const { readAccessToken, issuedBeforeCutoff } = require('../services/tokenService');
 const { findUserById } = require('../services/userService');
 const {
   verifyGuestCookie,
@@ -34,8 +34,13 @@ function createIdentify({ db, config }) {
       req.guest = null;
 
       const fromCookie = req.cookies?.[AUTH_COOKIE];
-      const userId = verifyAccessToken(bearerToken(req) ?? fromCookie, config);
-      if (userId) req.user = await findUserById(db, userId);
+      const token = readAccessToken(bearerToken(req) ?? fromCookie, config);
+      if (token) {
+        const user = await findUserById(db, token.userId);
+        // Signed out everywhere after a password change (ASVS V3.3.3).
+        if (user && !issuedBeforeCutoff(token.issuedAtMs, user.sessions_valid_after))
+          req.user = user;
+      }
       // A cookie for an account that no longer exists is cleared.
       if (fromCookie && !req.user) clearAuthCookie(res, config);
 

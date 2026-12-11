@@ -19,6 +19,11 @@ try {
   throw err;
 }
 
+const { initErrorTracking, flushErrorTracking } = require('./src/utils/errorTracking');
+
+// First, so failures during start-up are reported too (NFR-OBS-03).
+initErrorTracking({ dsn: config.sentryDsn, environment: config.nodeEnv, service: 'api' });
+
 const logger = require('./src/utils/logger');
 const { createPool, testConnection } = require('./src/config/db');
 const { createApp } = require('./src/app');
@@ -65,6 +70,7 @@ function shutdown(signal) {
     await queue?.close().catch(() => {});
     rateLimitRedis?.disconnect();
     await pool.end().catch(() => {});
+    await flushErrorTracking().catch(() => {});
     process.exit(0);
   });
   setTimeout(() => process.exit(0), 5000).unref(); // bounded grace period

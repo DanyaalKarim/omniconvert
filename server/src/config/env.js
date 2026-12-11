@@ -86,6 +86,57 @@ function loadConfig(env = process.env) {
   }
 
   const port = Number(env.PORT) || 3000;
+
+  // Public address of this API, for links that leave the site (Google's redirect back).
+  const apiPublicUrl = (env.API_PUBLIC_URL || `http://localhost:${port}`).replace(/\/+$/, '');
+  let apiOrigin;
+  try {
+    apiOrigin = new URL(apiPublicUrl);
+  } catch {
+    apiOrigin = null;
+  }
+  if (!apiOrigin || !['http:', 'https:'].includes(apiOrigin.protocol)) {
+    throw new ConfigurationError(
+      'API_PUBLIC_URL must be a full URL, such as https://api.omniconvert.app.'
+    );
+  }
+  if (isProduction && isSet(env.GOOGLE_CLIENT_ID) && apiOrigin.protocol !== 'https:') {
+    throw new ConfigurationError('API_PUBLIC_URL must use https:// in production.');
+  }
+
+  // FR-AUTH-12: Google sign-in is on only when both values are present.
+  if (isSet(env.GOOGLE_CLIENT_ID) !== isSet(env.GOOGLE_CLIENT_SECRET)) {
+    throw new ConfigurationError('Set both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or neither.');
+  }
+  if (isProduction && isSet(env.GOOGLE_CLIENT_ID) && !isSet(env.API_PUBLIC_URL)) {
+    throw new ConfigurationError('API_PUBLIC_URL is required for Google sign-in in production.');
+  }
+
+  // FR-PLN-04/05: Paddle when its keys are set; a local stand-in ("mock") in development only.
+  const billingProvider =
+    env.BILLING_PROVIDER || (isSet(env.PADDLE_API_KEY) ? 'paddle' : isProduction ? '' : 'mock');
+  if (!['paddle', 'mock', ''].includes(billingProvider)) {
+    throw new ConfigurationError('BILLING_PROVIDER must be "paddle" or "mock".');
+  }
+  if (billingProvider === 'mock' && isProduction) {
+    throw new ConfigurationError('BILLING_PROVIDER=mock is for development only.');
+  }
+  const paddleKeys = [
+    'PADDLE_API_KEY',
+    'PADDLE_WEBHOOK_SECRET',
+    'PADDLE_PRICE_MONTHLY',
+    'PADDLE_PRICE_YEARLY',
+  ];
+  if (billingProvider === 'paddle') {
+    const missingPaddle = paddleKeys.filter((key) => !isSet(env[key]));
+    if (missingPaddle.length > 0) {
+      throw new ConfigurationError(`Paddle billing needs: ${missingPaddle.join(', ')}.`);
+    }
+  }
+  const paddleEnvironment = env.PADDLE_ENVIRONMENT || 'sandbox';
+  if (!['sandbox', 'production'].includes(paddleEnvironment)) {
+    throw new ConfigurationError('PADDLE_ENVIRONMENT must be "sandbox" or "production".');
+  }
   // Number of reverse proxies in front of the API (e.g. 1 behind a load balancer); 0 = none.
   // Needed so req.ip is the real client address for rate limits and guest limits.
   const trustProxy = Number.parseInt(env.TRUST_PROXY ?? '0', 10);
@@ -116,6 +167,29 @@ function loadConfig(env = process.env) {
     gotenbergUrl: env.GOTENBERG_URL || null,
     // Seals passwords for Protect / Unlock PDF on their way to the worker (utils/secretBox.js).
     taskSecretKey: isSet(env.TASK_SECRET_KEY) ? env.TASK_SECRET_KEY : null,
+    apiPublicUrl,
+    google: isSet(env.GOOGLE_CLIENT_ID)
+      ? Object.freeze({ clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET })
+      : null,
+    billing: billingProvider
+      ? Object.freeze({
+          provider: billingProvider,
+          paddle:
+            billingProvider === 'paddle'
+              ? Object.freeze({
+                  apiKey: env.PADDLE_API_KEY,
+                  webhookSecret: env.PADDLE_WEBHOOK_SECRET,
+                  environment: paddleEnvironment,
+                  prices: Object.freeze({
+                    month: env.PADDLE_PRICE_MONTHLY,
+                    year: env.PADDLE_PRICE_YEARLY,
+                  }),
+                })
+              : null,
+        })
+      : null,
+    // NFR-OBS-03: error tracking is on only when a DSN is set.
+    sentryDsn: isSet(env.SENTRY_DSN) ? env.SENTRY_DSN : null,
     // Names only (never values) of later-phase variables still unset in development.
     notYetConfigured: isProduction ? [] : REQUIRED_IN_PRODUCTION.filter((key) => !isSet(env[key])),
   });

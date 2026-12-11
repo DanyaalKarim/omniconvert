@@ -402,6 +402,11 @@ function toPublicTask(task, outputs = []) {
  * not started is cancelled; a running one must finish first.
  */
 async function deleteTaskFiles({ db, storage, task }) {
+  // FR-SHR-04: "Delete now" also revokes every share link of the task.
+  await db.query(
+    'UPDATE share_links SET revoked_at = now() WHERE task_id = $1 AND revoked_at IS NULL',
+    [task.id]
+  );
   const { rows } = await db.query(
     'SELECT id, object_key FROM files WHERE task_id = $1 AND deleted_at IS NULL',
     [task.id]

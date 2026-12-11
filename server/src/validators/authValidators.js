@@ -49,4 +49,22 @@ const updateAccountSchema = z
   .strict()
   .refine((body) => Object.keys(body).length > 0, { message: 'Nothing to update.' });
 
-module.exports = { registerSchema, loginSchema, deleteAccountSchema, updateAccountSchema };
+/** FR-AUTH-13. A Google-only account sets its first password without a current one. */
+const changePasswordSchema = z
+  .object({
+    currentPassword: z.string().max(1024).optional(),
+    newPassword,
+  })
+  .strict()
+  .refine((body) => body.currentPassword !== body.newPassword, {
+    message: 'Choose a password different from your current one.',
+    path: ['newPassword'],
+  });
+
+module.exports = {
+  registerSchema,
+  loginSchema,
+  deleteAccountSchema,
+  updateAccountSchema,
+  changePasswordSchema,
+};

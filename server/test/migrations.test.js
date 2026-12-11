@@ -72,10 +72,13 @@ describe.skipIf(!databaseUrl)('database migrations', () => {
 
   it('creates every table in the data model', async () => {
     expect(await tables()).toEqual([
+      'billing_events',
       'files',
       'guest_sessions',
       'history',
       'pgmigrations',
+      'share_links',
+      'subscriptions',
       'usage_events',
       'users',
     ]);
@@ -214,6 +217,43 @@ describe.skipIf(!databaseUrl)('database migrations', () => {
         [guestId]
       );
       expect(rows[0]).toEqual({ tasks: 0, files: 0, usage: 0 });
+    });
+
+    it('needs a password or a Google identity for every account (Phase 13)', async () => {
+      expect(await errorCodeOf(`INSERT INTO users (email) VALUES ('nobody@example.com')`)).toBe(
+        '23514'
+      );
+      expect(
+        await errorCodeOf(
+          `INSERT INTO users (email, google_sub) VALUES ('g@example.com', 'google-123')`
+        )
+      ).toBeNull();
+    });
+
+    it('stores only token hashes for share links, and subscriptions with known statuses', async () => {
+      const taskId = (
+        await query(`INSERT INTO history (user_id, tool) VALUES ($1, 'merge-pdf') RETURNING id`, [
+          userId,
+        ])
+      ).rows[0].id;
+      const share = (hash) =>
+        errorCodeOf(
+          `INSERT INTO share_links (token_hash, task_id, created_by, expires_at)
+           VALUES ($1, $2, $3, now() + interval '1 hour')`,
+          [hash, taskId, userId]
+        );
+      expect(await share('plain-token-not-a-hash')).toBe('23514');
+      expect(await share('a'.repeat(64))).toBeNull();
+
+      const subscription = (status) =>
+        errorCodeOf(
+          `INSERT INTO subscriptions (user_id, provider, provider_customer_id,
+                                      provider_subscription_id, status, last_event_at)
+           VALUES ($1, 'paddle', 'ctm_1', 'sub_1', $2, now())`,
+          [userId, status]
+        );
+      expect(await subscription('free-forever')).toBe('23514');
+      expect(await subscription('active')).toBeNull();
     });
   });
 

@@ -13,7 +13,11 @@ A professional full-stack PDF conversion platform (an I Love PDF clone) built wi
 
 ## Features
 
-- Accounts (register / login / logout) and guest use without an account
+- Accounts (register / login / logout, Sign in with Google, password change, sign out
+  everywhere) and guest use without an account
+- Share links (private, 128-bit, deleted with the files) and Premium plans (Paddle; a test
+  checkout in development)
+- Command palette: Ctrl/⌘+K or "/" finds tools by what you want to do ("combine", "shrink")
 - 11 working tools: Merge, Split, Compress, Rotate, Protect and Unlock PDF; PDF → JPG;
   Image, Word, Excel and PowerPoint → PDF
 - Personal conversion history dashboard; files deleted automatically after 2 hours
@@ -65,6 +69,9 @@ Requirements are governed by **OC-SRS-001 v1.1** (the single source of truth; se
 | 10 | Redis-backed rate limits, light / heavy / office queues, sealed task passwords | ✅ Done |
 | 11 | Excel and PowerPoint → PDF (Gotenberg) with the fidelity check | 🟡 Built; tested against a Gotenberg stand-in, live check pending |
 | 12 | Split, Compress, PDF → JPG, Rotate, Protect, Unlock | ✅ Done |
+| 13 | Share links, Sign in with Google, password change, command palette | ✅ Built; Google needs your OAuth keys |
+| 14 | Premium plan: Paddle checkout, signed webhooks, upgrade UI, Pricing page | ✅ Built; test checkout until Paddle keys are set |
+| 15 | OWASP ASVS L2 review, Sentry, load tests, golden-corpus harness ([SECURITY.md](SECURITY.md)) | 🟡 Done; golden corpus needs documents and Gotenberg |
 
 ## Getting Started
 

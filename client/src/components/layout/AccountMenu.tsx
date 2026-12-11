@@ -90,7 +90,7 @@ export function AccountMenu({ user, onSignOut }: { user: User; onSignOut: () => 
         className="flex items-center gap-2 rounded-full py-1 pr-2.5 pl-1 transition-colors hover:bg-sunken aria-expanded:bg-sunken"
       >
         <Avatar user={user} />
-        <span className="max-w-40 truncate text-sm font-medium text-ink">
+        <span className="hidden max-w-40 truncate text-sm font-medium text-ink xl:block">
           {user.name ?? user.email}
         </span>
         {user.plan === 'premium' && <Crown aria-hidden="true" className="size-4 text-gold-600" />}

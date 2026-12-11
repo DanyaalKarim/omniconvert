@@ -13,6 +13,13 @@ import { TextField } from '@/components/ui/TextField';
 import { useSession } from '@/components/layout/SessionProvider';
 import { useTheme } from '@/components/layout/ThemeProvider';
 import { useToast } from '@/components/ui/Toast';
+import { GoogleButton, useGoogleEnabled } from './GoogleButton';
+
+/** Messages for ?error= when the API sends the browser back from Google. */
+const RETURN_ERRORS: Record<string, string> = {
+  google: 'Google sign-in didn’t finish. Please try again, or use your email and password.',
+  google_unavailable: 'Google sign-in isn’t available right now. Use your email and password.',
+};
 
 type Errors = Partial<Record<'name' | 'email' | 'password', string>>;
 
@@ -29,6 +36,11 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const register = mode === 'register';
+  const googleEnabled = useGoogleEnabled();
+  const returnError = RETURN_ERRORS[params.get('error') ?? ''] ?? null;
+  const nextParam = params.get('next');
+  const nextPath =
+    nextParam && nextParam.startsWith('/') && !nextParam.startsWith('//') ? nextParam : undefined;
 
   function check(): Errors {
     const next: Errors = {};
@@ -67,8 +79,7 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
         title: register ? 'Welcome to OmniConvert' : 'Signed in',
         message: register ? 'Your account is ready.' : undefined,
       });
-      const target = params.get('next');
-      router.push(target && target.startsWith('/') && !target.startsWith('//') ? target : '/');
+      router.push(nextPath ?? '/');
     } catch (error) {
       const apiError = error as ApiError;
       const fieldErrors: Errors = {};
@@ -98,8 +109,30 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
           ? 'Free forever. Keep your history and get bigger limits.'
           : 'Log in to see your history and plan.'}
       </p>
-      <form noValidate onSubmit={onSubmit} className="mt-8 space-y-5">
-        {formError && <Callout tone="danger" role="alert" title={formError} />}
+      {googleEnabled && (
+        <div className="mt-8">
+          <GoogleButton
+            next={nextPath}
+            label={register ? 'Sign up with Google' : 'Continue with Google'}
+          />
+          <div
+            className="mt-6 flex items-center gap-3 type-caption text-ink-subtle"
+            aria-hidden="true"
+          >
+            <span className="h-px flex-1 bg-line" />
+            or with email
+            <span className="h-px flex-1 bg-line" />
+          </div>
+        </div>
+      )}
+      <form
+        noValidate
+        onSubmit={onSubmit}
+        className={googleEnabled ? 'mt-6 space-y-5' : 'mt-8 space-y-5'}
+      >
+        {(formError ?? returnError) && (
+          <Callout tone="danger" role="alert" title={(formError ?? returnError) as string} />
+        )}
         {register && (
           <TextField
             label="Name"

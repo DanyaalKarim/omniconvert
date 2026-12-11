@@ -96,6 +96,11 @@ vi.mock('@/lib/api', async (original) => {
       deleteHistory: (id: string) => deleteHistory(id),
       updateAccount: (changes: Record<string, unknown>) => updateAccount(changes),
       deleteAccount: (email: string) => deleteAccount(email),
+      // Phase 13–14 calls made by the Plan and Security tabs.
+      subscription: () =>
+        Promise.resolve({ plan: 'free', billingAvailable: true, subscription: null }),
+      billingPlans: () => Promise.reject(new actual.ApiError(0, 'NETWORK_ERROR', 'offline')),
+      providers: () => Promise.resolve({ providers: { password: true, google: false } }),
     },
   };
 });
@@ -231,11 +236,8 @@ describe('Account settings (FR-AUTH-13, FR-AUTH-14)', () => {
     const profile = await screen.findByRole('tab', { name: 'Profile' });
     profile.focus();
     await userEvent.keyboard('{ArrowDown}');
-    expect(screen.getByRole('tab', { name: 'Appearance' })).toHaveFocus();
-    expect(screen.getByRole('tab', { name: 'Appearance' })).toHaveAttribute(
-      'aria-selected',
-      'true'
-    );
+    expect(screen.getByRole('tab', { name: 'Security' })).toHaveFocus();
+    expect(screen.getByRole('tab', { name: 'Security' })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('deletes the account only after the email is typed', async () => {

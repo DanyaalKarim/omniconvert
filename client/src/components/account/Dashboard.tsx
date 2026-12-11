@@ -139,6 +139,7 @@ export function Dashboard({ tools }: { tools: DashboardTool[] }) {
   const [account, setAccount] = useState<Load<Account & { ready: Task[] }>>({ state: 'loading' });
   const [pendingDelete, setPendingDelete] = useState<Task | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [clearing, setClearing] = useState<'idle' | 'confirm' | 'busy'>('idle');
 
   const byslug = new Map(tools.map((tool) => [tool.slug, tool]));
   const available = tools.filter((tool) => tool.status === 'available');
@@ -227,6 +228,30 @@ export function Dashboard({ tools }: { tools: DashboardTool[] }) {
       }
     } finally {
       setDeleting(false);
+    }
+  }
+
+  async function confirmClear() {
+    setClearing('busy');
+    try {
+      const { removed } = await api.clearHistory();
+      push({
+        tone: 'success',
+        title: 'History cleared',
+        message: removed === 1 ? '1 task was removed.' : `${removed} tasks were removed.`,
+      });
+      setPage(1);
+      setReload((value) => value + 1);
+    } catch (error) {
+      if (!onAuthError(error)) {
+        push({
+          tone: 'error',
+          title: 'Could not clear history',
+          message: (error as Error).message,
+        });
+      }
+    } finally {
+      setClearing('idle');
     }
   }
 
@@ -450,6 +475,16 @@ export function Dashboard({ tools }: { tools: DashboardTool[] }) {
               Kept for {accountReady?.limits.historyDays ?? (premium ? 365 : 30)} days. Files
               themselves are deleted 2 hours after each task.
             </p>
+            {history.state === 'ready' && history.data.total > 0 && (
+              <Button
+                variant="dangerGhost"
+                size="sm"
+                className="mt-2 -ml-3"
+                onClick={() => setClearing('confirm')}
+              >
+                Clear all history
+              </Button>
+            )}
           </div>
           <div className="flex flex-wrap items-end gap-4">
             <label className="block">
@@ -717,6 +752,17 @@ export function Dashboard({ tools }: { tools: DashboardTool[] }) {
         destructive
         onConfirm={confirmDelete}
         onCancel={() => setPendingDelete(null)}
+      />
+      <ConfirmDialog
+        open={clearing !== 'idle'}
+        title="Clear all history?"
+        description="Every finished task is removed from your history, and any result files still on our servers are deleted now. Tasks that are still running are kept. This can’t be undone."
+        confirmLabel="Clear history"
+        busyLabel="Clearing…"
+        busy={clearing === 'busy'}
+        destructive
+        onConfirm={confirmClear}
+        onCancel={() => setClearing('idle')}
       />
     </div>
   );

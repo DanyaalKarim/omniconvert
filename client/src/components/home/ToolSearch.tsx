@@ -1,7 +1,8 @@
 'use client';
 /**
  * Shared search state for the hero search field and the tool grid (OC-UXD-001 §7.1).
- * `/` or Ctrl/⌘+K focuses the search (§8.5), unless the user is typing somewhere.
+ * `/` focuses the search (§8.5), unless the user is typing somewhere. Ctrl/⌘+K opens the
+ * command palette everywhere, this page included.
  */
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Search } from 'lucide-react';
@@ -29,9 +30,7 @@ export function HeroSearch({ toolCount }: { toolCount: number }) {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement;
       const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable;
-      const shortcut =
-        (event.key === 'k' && (event.metaKey || event.ctrlKey)) || (event.key === '/' && !typing);
-      if (!shortcut) return;
+      if (event.key !== '/' || typing) return;
       event.preventDefault();
       input.current?.focus();
     };

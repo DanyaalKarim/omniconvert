@@ -23,7 +23,10 @@
     "format:check": "prettier --check .",
     "test": "npm run test --workspaces --if-present",
     "prepare": "node -e \"import('husky').then((m) => { const r = m.default(); if (r) console.log(r); }).catch((e) => { if (e.code !== 'ERR_MODULE_NOT_FOUND') throw e; })\"",
-    "typecheck": "npm run typecheck -w client"
+    "typecheck": "npm run typecheck -w client",
+    "loadtest:api": "node loadtest/api.mjs",
+    "loadtest:processing": "node loadtest/processing.mjs",
+    "test:golden": "npm run test:golden -w worker"
   },
   "lint-staged": {
     "*.{js,cjs,mjs}": [
@@ -39,6 +42,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "autocannon": "^9.0.0",
     "eslint": "^10.16.0",
     "eslint-config-prettier": "^10.2.0",
     "globals": "^17.15.0",
