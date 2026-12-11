@@ -101,6 +101,8 @@ Legend: ✅ in place · 🔧 fixed in this phase · ⚠️ open (see the table a
 | O-7 | Account deletion asks for the email, not the password | Someone at an unlocked, signed-in computer could delete the account | Ask for the password (or Google again) before deletion, v1 |
 | O-9 | HTML → PDF loads the page's public web resources | A page could make Gotenberg fetch outside addresses | JavaScript is off; private networks, this machine and cloud metadata are blocked by Gotenberg's deny-list (docker-compose.yml, render.yaml); Gotenberg has no other access |
 | O-10 | OCR and PDF → Office run on untrusted PDFs | A crafted PDF could exploit pdf.js or Tesseract | Both run in the worker with no secrets beyond its own; pdf.js has eval off; one-hour job limits; keep dependencies updated |
+| O-11 | AI Summarizer and Translate PDF send document text to an outside service | The provider sees the text | Premium-only; only text, one task at a time, keys only on the worker, sent in headers over HTTPS; the tool page and /security say so; choose terms that exclude keeping or training (DEPLOYMENT.md §2.6). The document text is wrapped and marked as untrusted in the AI prompt, and the answer is used only as plain text |
+| O-12 | Signatures with the self-signed certificate show as "not verified" | Recipients cannot tell who signed from the certificate | Valid and tamper-evident today; add an AATL document-signing certificate (SIGNING_P12_*) for trusted signatures. The signature picture is sealed like a password and never stored |
 | O-8 | The website's CSP allows inline scripts | Weakens XSS protection if a bug ever injects HTML | Needed by Next.js streaming; revisit with per-request nonces |
 
 ---

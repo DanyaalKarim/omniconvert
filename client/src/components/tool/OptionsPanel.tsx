@@ -14,6 +14,7 @@ const NO_OPTIONS: Record<string, string> = {
     'Turn each file with the rotate buttons on its tile. Every page of that file turns by the same amount.',
   'organize-pdf': 'Arrange the pages in the editor beside your file.',
   'edit-pdf': 'Add text and boxes in the editor below your file.',
+  'sign-pdf': 'Create your signature and place it in the editor below your file.',
   'repair-pdf': 'No settings needed — we rebuild the file and save every page we can read.',
   'compare-pdf': 'Add the original first, then the changed version. Drag tiles to swap them.',
   'pdf-to-powerpoint': 'Each page becomes a slide picture, with its text in the speaker notes.',
@@ -46,6 +47,35 @@ export function OptionsPanel({
   const errorFor = (key: string) => (touched[key] ? problems[key] : undefined);
 
   function field(option: ToolOption) {
+    // Long lists (languages) are a dropdown; a handful of values are a segmented control.
+    if (option.type === 'choice' && option.values.length > 5) {
+      const help = optionHelp(tool.slug, option.key);
+      return (
+        <div key={option.key}>
+          <label htmlFor={`option-${option.key}`} className="type-label text-ink">
+            {option.label}
+          </label>
+          <select
+            id={`option-${option.key}`}
+            value={values[option.key] ?? option.default}
+            onChange={(event) => onChange(option.key, event.target.value)}
+            aria-describedby={help ? `help-${option.key}` : undefined}
+            className="mt-1.5 h-12 w-full rounded-sm border border-line-strong bg-surface px-3 text-base text-ink focus:border-action focus:ring-4 focus:ring-primary-200 focus:outline-none dark:bg-sunken dark:focus:ring-primary-500/25"
+          >
+            {option.values.map((value) => (
+              <option key={value} value={value}>
+                {valueLabel(option.key, value)}
+              </option>
+            ))}
+          </select>
+          {help && (
+            <p id={`help-${option.key}`} className="mt-2 type-caption text-ink-subtle">
+              {help}
+            </p>
+          )}
+        </div>
+      );
+    }
     if (option.type === 'choice') {
       return (
         <div key={option.key}>

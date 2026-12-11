@@ -77,6 +77,23 @@ const SCHEMAS = Object.freeze({
     .min(1, 'Keep at least one page.')
     .max(MAX_PAGE),
   // T29 Workflows: tools and their options; each step is checked again as that tool's options
+  // T30 Sign PDF: the signature picture (PNG/JPEG data URL, made in the browser) and where it
+  // goes. Sealed like a password: it is never stored with the task.
+  signature: z
+    .object({
+      image: z
+        .string()
+        .max(150_000, 'The signature picture is too large.')
+        .regex(
+          /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/,
+          'Draw, type or upload your signature.'
+        ),
+      placements: z
+        .array(box.and(z.object({ page })))
+        .min(1, 'Place your signature on a page.')
+        .max(50),
+    })
+    .strict(),
   steps: z
     .array(
       z

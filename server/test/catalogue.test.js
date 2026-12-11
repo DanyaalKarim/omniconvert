@@ -26,7 +26,7 @@ describe('catalogue data', () => {
     expect(new Set(CATALOGUE.map((tool) => tool.slug)).size).toBe(32);
   });
 
-  it('ranks plans guest < free < premium, and never offers Future tools', () => {
+  it('ranks plans guest < free < premium, and never offers a tool with no plan', () => {
     expect(planAllows('guest', 'guest')).toBe(true);
     expect(planAllows('free', 'guest')).toBe(false);
     expect(planAllows('free', 'premium')).toBe(true);
@@ -91,6 +91,10 @@ describe.skipIf(!testDatabaseUrl)('GET /api/v1/tools', () => {
         'scan-to-pdf',
         'pdf-to-markdown',
         'workflows',
+        // formerly Future (T30–T32)
+        'sign-pdf',
+        'ai-summarizer',
+        'translate-pdf',
       ].sort()
     );
     // Tools for accounts (free) and Premium are listed, but a guest cannot use them.
@@ -105,6 +109,9 @@ describe.skipIf(!testDatabaseUrl)('GET /api/v1/tools', () => {
         'compare-pdf',
         'redact-pdf',
         'workflows',
+        'sign-pdf',
+        'ai-summarizer',
+        'translate-pdf',
       ].sort()
     );
 
@@ -188,8 +195,21 @@ describe.skipIf(!testDatabaseUrl)('GET /api/v1/tools', () => {
 
     const html = res.body.tools.find((tool) => tool.slug === 'html-to-pdf');
     expect(html.accepts.map((type) => type.type)).toEqual(['html']);
+    // T30–T32: all 32 tools are offered now.
+    expect(res.body.tools.every((tool) => tool.minPlan !== null)).toBe(true);
     const sign = res.body.tools.find((tool) => tool.slug === 'sign-pdf');
-    expect(sign).toMatchObject({ release: 'Future', minPlan: null, canUse: false });
+    expect(sign).toMatchObject({ minPlan: 'free', canUse: false });
+    // The signature is sealed, never stored: the API describes it like any editor option.
+    expect(sign.options[0]).toEqual({
+      key: 'signature',
+      type: 'structured',
+      label: 'Signature',
+      editor: 'sign',
+      required: true,
+    });
+    const translate = res.body.tools.find((tool) => tool.slug === 'translate-pdf');
+    expect(translate).toMatchObject({ minPlan: 'premium' });
+    expect(translate.options.find((option) => option.key === 'language').values).toContain('ur');
   });
 
   it('shows the limits of the caller’s own plan', async () => {

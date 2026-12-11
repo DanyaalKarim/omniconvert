@@ -46,7 +46,7 @@ export interface StructuredOption {
   type: 'structured';
   key: string;
   label: string;
-  editor: 'edit' | 'redact' | 'crop' | 'pages' | 'form' | 'workflow';
+  editor: 'edit' | 'redact' | 'crop' | 'pages' | 'form' | 'workflow' | 'sign';
   required: boolean;
 }
 

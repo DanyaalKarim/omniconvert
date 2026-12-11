@@ -111,6 +111,21 @@ services:
           envVarKey: TASK_SECRET_KEY
       - key: SENTRY_DSN
         sync: false
+      # Optional outside services (DEPLOYMENT.md §2.6): AI Summarizer, Translate PDF, Sign PDF.
+      - key: AI_PROVIDER
+        sync: false
+      - key: AI_API_KEY
+        sync: false
+      - key: AI_MODEL
+        sync: false
+      - key: TRANSLATE_PROVIDER
+        sync: false
+      - key: TRANSLATE_API_KEY
+        sync: false
+      - key: SIGNING_P12_BASE64
+        sync: false
+      - key: SIGNING_P12_PASSWORD
+        sync: false
       # Compress PDF and PDF → JPG jobs run at the same time (memory-heavy; default 1).
       - key: WORKER_HEAVY_CONCURRENCY
         value: '1'

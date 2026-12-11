@@ -86,6 +86,9 @@ const UPLOAD_TOOLS = Object.freeze({
   'scan-to-pdf': { accepts: ['jpg', 'png', 'webp'] },
   'pdf-to-markdown': { accepts: ['pdf'] },
   workflows: { accepts: ['pdf'] },
+  'sign-pdf': { accepts: ['pdf'] },
+  'ai-summarizer': { accepts: ['pdf'] },
+  'translate-pdf': { accepts: ['pdf'] },
 });
 
 /** An option the user can choose: one of `values`, `default` when not given. */
@@ -131,8 +134,36 @@ const PLAIN_TEXT = /^[^\u0000-\u001f\u007f]*$/;
  * Settings made on the page in the website's editor (`editor` names which one): areas, page
  * order, form answers, workflow steps. Checked against SCHEMAS (config/structured.js).
  */
-const structured = ({ schema, label, editor, required = true }) =>
-  Object.freeze({ type: 'structured', schema: SCHEMAS[schema], label, editor, required });
+const structured = ({ schema, label, editor, required = true, sealed = false }) =>
+  Object.freeze({ type: 'structured', schema: SCHEMAS[schema], label, editor, required, sealed });
+
+/**
+ * Languages for Translate PDF and AI Summarizer (codes match worker/src/engines/languages.js;
+ * a test keeps them in step).
+ */
+const LANGUAGE_CODES = Object.freeze([
+  'en',
+  'es',
+  'fr',
+  'de',
+  'it',
+  'pt',
+  'nl',
+  'pl',
+  'sv',
+  'ru',
+  'uk',
+  'tr',
+  'ar',
+  'fa',
+  'ur',
+  'hi',
+  'bn',
+  'id',
+  'zh',
+  'ja',
+  'ko',
+]);
 
 /**
  * A password or other secret. It is checked like text but never stored with the task: it
@@ -476,6 +507,59 @@ const TASK_TOOLS = Object.freeze({
       steps: structured({ schema: 'steps', label: 'Steps', editor: 'workflow' }),
     }),
     workflowSteps: WORKFLOW_STEPS,
+  }),
+
+  // ---- Future tools, delivered (T30–T32) --------------------------------------------------
+  // T30: a visible signature placed on the pages and, by default, a digital (certificate)
+  // signature over the whole file.
+  'sign-pdf': Object.freeze({
+    queue: 'light',
+    minFiles: 1,
+    tooFewHint: 'Add a PDF to sign.',
+    options: Object.freeze({
+      signature: structured({
+        schema: 'signature',
+        label: 'Signature',
+        editor: 'sign',
+        sealed: true,
+      }),
+      digital: choice(['yes', 'no'], 'yes', 'Digital signature'),
+      name: text({
+        pattern: PLAIN_TEXT,
+        maxLength: 80,
+        label: 'Signer name',
+        hint: 'Use up to 80 characters on one line.',
+        keepSpaces: true,
+      }),
+      reason: text({
+        pattern: PLAIN_TEXT,
+        maxLength: 120,
+        label: 'Reason',
+        hint: 'Use up to 120 characters on one line.',
+        keepSpaces: true,
+      }),
+    }),
+  }),
+  // T31: summary and key points; needs an AI service in production (AI_PROVIDER).
+  'ai-summarizer': Object.freeze({
+    queue: 'heavy',
+    minFiles: 1,
+    tooFewHint: 'Add a PDF to summarise.',
+    options: Object.freeze({
+      length: choice(['medium', 'short', 'detailed'], 'medium', 'Length'),
+      language: choice(['same', ...LANGUAGE_CODES], 'same', 'Summary language'),
+      format: choice(['pdf', 'docx', 'markdown'], 'pdf', 'Format'),
+    }),
+  }),
+  // T32: machine translation (TRANSLATE_PROVIDER) into an editable Word file or a PDF.
+  'translate-pdf': Object.freeze({
+    queue: 'heavy',
+    minFiles: 1,
+    tooFewHint: 'Add a PDF to translate.',
+    options: Object.freeze({
+      language: choice(LANGUAGE_CODES, 'en', 'Translate into'),
+      format: choice(['docx', 'pdf'], 'docx', 'Format'),
+    }),
   }),
 });
 

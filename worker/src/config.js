@@ -21,6 +21,8 @@ const REQUIRED = [
   'STORAGE_SECRET_ACCESS_KEY',
 ];
 
+const optional = (value) => (value && value.trim() !== '' ? value.trim() : null);
+
 function loadWorkerConfig(env = process.env) {
   const missing = REQUIRED.filter((key) => !env[key] || env[key].trim() === '');
   if (missing.length > 0) {
@@ -42,6 +44,22 @@ function loadWorkerConfig(env = process.env) {
     redisUrl: env.REDIS_URL,
     sentryDsn: env.SENTRY_DSN?.trim() || null,
     gotenbergUrl: env.GOTENBERG_URL || null,
+    // Optional outside services (placeholders until keys are added): AI Summarizer, Translate
+    // PDF and the certificate for Sign PDF. Missing values leave those tools unavailable or, for
+    // signing, use a self-signed certificate.
+    ai: Object.freeze({
+      provider: optional(env.AI_PROVIDER)?.toLowerCase() ?? null,
+      apiKey: optional(env.AI_API_KEY),
+      model: optional(env.AI_MODEL),
+    }),
+    translate: Object.freeze({
+      provider: optional(env.TRANSLATE_PROVIDER)?.toLowerCase() ?? null,
+      apiKey: optional(env.TRANSLATE_API_KEY),
+    }),
+    signing: Object.freeze({
+      p12Base64: optional(env.SIGNING_P12_BASE64),
+      p12Password: env.SIGNING_P12_PASSWORD ?? null,
+    }),
     // Opens the sealed passwords Protect / Unlock PDF jobs carry; must match the API's value.
     taskSecretKey:
       env.TASK_SECRET_KEY && env.TASK_SECRET_KEY.trim() !== '' ? env.TASK_SECRET_KEY : null,

@@ -18,7 +18,7 @@ A professional full-stack PDF conversion platform (an I Love PDF clone) built wi
 - Share links (private, 128-bit, deleted with the files) and Premium plans (Paddle; a test
   checkout in development)
 - Command palette: Ctrl/⌘+K or "/" finds tools by what you want to do ("combine", "shrink")
-- 29 working tools (every SRS tool except the three "Future" ones):
+- All 32 SRS tools:
   - Organize: Merge, Split, Organize (reorder, turn, copy, remove pages), Rotate, Compare
   - Optimize: Compress, Repair, OCR (Tesseract), PDF/A
   - Convert to PDF: Image, Word, Excel, PowerPoint, HTML, Scan (phone camera)
@@ -26,12 +26,17 @@ A professional full-stack PDF conversion platform (an I Love PDF clone) built wi
   - Edit and security: Edit (text and boxes), Forms, Page numbers, Watermark, Crop, Redact
     (content really removed), Protect, Unlock
   - Workflows: several tools in one task (e.g. Merge → Compress → Page numbers → PDF/A)
+  - Sign PDF: drawn, typed or uploaded signature placed on the pages, plus a digital
+    (certificate) signature that readers check
+  - AI Summarizer (OpenAI, Gemini or Anthropic) and Translate PDF (DeepL or Google), both
+    switched on with keys (`AI_*`, `TRANSLATE_*` in server/.env.example)
 - Import from Google Drive and Dropbox (buttons appear once their keys are set)
 - Personal conversion history dashboard; files deleted automatically after 2 hours
 
 Engines (all inside the worker unless noted): pdf-lib, sharp, qpdf (WebAssembly), pdf.js with
 @napi-rs/canvas, Tesseract.js (English data bundled, offline), pptxgenjs, and Gotenberg in its
-own container: LibreOffice for Office files and PDF/A, Chromium for HTML.
+own container: LibreOffice for Office files and PDF/A, Chromium for HTML. Signing uses
+@signpdf with node-forge; AI and translation services are called over HTTPS only when set up.
 
 ## Project Structure
 
@@ -84,6 +89,7 @@ Requirements are governed by **OC-SRS-001 v1.1** (the single source of truth; se
 | 17 | Edit PDF, PDF Forms, Redact (verified removal), Compare | ✅ Done |
 | 18 | Scan to PDF, PDF → Markdown, Workflows, Google Drive / Dropbox import | ✅ Built; Drive and Dropbox need your keys |
 | 19 | Remaining v1 tools: Organize, Page numbers, Watermark, HTML → PDF, Repair, Crop | 🟡 Built; HTML → PDF tested against a Gotenberg stand-in |
+| — | Former "Future" tools: Sign PDF, AI Summarizer, Translate PDF (CR-15) | 🟡 Built; AI and translation need your keys |
 
 ## Getting Started
 
