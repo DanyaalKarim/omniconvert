@@ -10,6 +10,7 @@
  */
 
 const express = require('express');
+const { createProxiedClient } = require('./middleware/proxiedClient');
 const cors = require('cors');
 const helmet = require('helmet');
 const cookieParser = require('cookie-parser');
@@ -60,6 +61,8 @@ function createApp({
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', config.trustProxy ?? 0);
+  // Before the rate limiters: the website proxy may vouch for the visitor's address.
+  app.use(createProxiedClient(config));
 
   const limiters = createRateLimiters(rateLimits, { redis: rateLimitRedis });
 

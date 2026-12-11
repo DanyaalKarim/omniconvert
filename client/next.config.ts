@@ -1,7 +1,11 @@
 import type { NextConfig } from 'next';
 
 const isDev = process.env.NODE_ENV !== 'production';
-const apiOrigin = new URL(process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:5000/api/v1').origin;
+// The API address may be relative ("/api/v1") when the website proxies it (app/api/v1); then the
+// page only ever talks to itself.
+const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:5000/api/v1';
+const apiOrigin = /^https?:\/\//.test(apiUrl) ? new URL(apiUrl).origin : '';
+const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? '';
 // Error reports go straight to Sentry's ingest host when a DSN is set (NFR-OBS-03).
 const sentryOrigin = process.env.NEXT_PUBLIC_SENTRY_DSN
   ? new URL(process.env.NEXT_PUBLIC_SENTRY_DSN).origin
@@ -29,8 +33,8 @@ const cloud = {
 };
 const extra = (list: string[]) => (list.length ? ` ${list.join(' ')}` : '');
 
-// Deployed behind https (the API address tells us): upgrade stray http requests and pin https.
-const httpsOnly = apiOrigin.startsWith('https:');
+// Deployed behind https (the site or API address tells us): upgrade stray http requests, pin https.
+const httpsOnly = siteUrl.startsWith('https:') || apiOrigin.startsWith('https:');
 
 /**
  * Content Security Policy (SRS NFR-SEC-02). Next.js streams its page data in inline scripts and
@@ -44,12 +48,12 @@ const csp = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' blob: data:",
   "font-src 'self'",
-  `connect-src 'self' ${apiOrigin}${sentryOrigin ? ` ${sentryOrigin}` : ''}${extra(cloud.connect)}${isDev ? ' ws: wss:' : ''}`,
+  `connect-src 'self'${apiOrigin ? ` ${apiOrigin}` : ''}${sentryOrigin ? ` ${sentryOrigin}` : ''}${extra(cloud.connect)}${isDev ? ' ws: wss:' : ''}`,
   ...(cloud.frame.length ? [`frame-src${extra(cloud.frame)}`] : []),
   "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'self'",
-  `form-action 'self' ${apiOrigin}`,
+  `form-action 'self'${apiOrigin ? ` ${apiOrigin}` : ''}`,
   "frame-ancestors 'none'",
   ...(httpsOnly ? ['upgrade-insecure-requests'] : []),
 ].join('; ');

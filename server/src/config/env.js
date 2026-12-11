@@ -25,7 +25,6 @@ const REQUIRED_IN_PRODUCTION = [
   'STORAGE_ACCESS_KEY_ID',
   'STORAGE_SECRET_ACCESS_KEY',
   'REDIS_URL',
-  'GOTENBERG_URL',
   'TASK_SECRET_KEY',
 ];
 const MIN_SECRET_LENGTH = 32;
@@ -165,6 +164,8 @@ function loadConfig(env = process.env) {
     }),
     redisUrl: env.REDIS_URL || null,
     gotenbergUrl: env.GOTENBERG_URL || null,
+    // Shared with the website when it forwards /api/v1 from its own address (proxiedClient.js).
+    webProxyKey: isSet(env.WEB_PROXY_KEY) ? env.WEB_PROXY_KEY : null,
     // Seals passwords for Protect / Unlock PDF on their way to the worker (utils/secretBox.js).
     taskSecretKey: isSet(env.TASK_SECRET_KEY) ? env.TASK_SECRET_KEY : null,
     apiPublicUrl,

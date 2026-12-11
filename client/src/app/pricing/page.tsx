@@ -1,4 +1,5 @@
 /** Pricing — SRS FR-PLN-03. Limits and prices come from the API's own plan configuration. */
+import { JsonLd } from '@/components/seo/JsonLd';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { PLAN_LIMITS, PREMIUM_PRICES } from '@omniconvert/server/src/config/plans';
@@ -6,6 +7,7 @@ import { PricingTable } from '@/components/billing/PricingTable';
 
 export const metadata: Metadata = {
   title: 'Pricing',
+  alternates: { canonical: '/pricing' },
   description:
     'OmniConvert is free for every tool. Premium adds bigger files, more tasks and a year of history.',
 };
@@ -29,9 +31,21 @@ const FAQ = [
   ],
 ] as const;
 
+/** The questions below as a schema.org FAQ, so search results can show them. */
+const FAQ_SCHEMA = {
+  '@context': 'https://schema.org',
+  '@type': 'FAQPage',
+  mainEntity: FAQ.map(([question, answer]) => ({
+    '@type': 'Question',
+    name: question,
+    acceptedAnswer: { '@type': 'Answer', text: answer },
+  })),
+};
+
 export default function PricingPage() {
   return (
     <section className="aurora -mt-15 px-4 pt-15 pb-24 md:-mt-18 md:px-8 md:pt-18">
+      <JsonLd data={FAQ_SCHEMA} />
       <div className="mx-auto max-w-[1120px] pt-16 text-center md:pt-24">
         <p className="type-overline text-ink-subtle">Pricing</p>
         <h1 className="mt-3 type-display text-ink">Simple plans. Private by default.</h1>

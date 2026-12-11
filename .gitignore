@@ -27,3 +27,7 @@ coverage/
 worker/test/golden/corpus/*
 !worker/test/golden/corpus/README.md
 !worker/test/golden/corpus/manifest.example.json
+
+# Production secrets for the Oracle worker (deploy/oracle)
+worker.env
+deploy/**/worker.env
