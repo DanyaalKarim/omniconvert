@@ -43,6 +43,7 @@ function ToolMenuLink({ tool, onNavigate }: { tool: Tool; onNavigate: () => void
       <ToolGlyph slug={tool.slug} category={tool.category} size="sm" />
       <span className="min-w-0 flex-1 text-sm font-medium text-ink">{tool.name}</span>
       {tool.status === 'coming_soon' && <Badge tone="soon">Soon</Badge>}
+      {tool.status === 'unavailable' && <Badge tone="soon">Unavailable</Badge>}
       {tool.status === 'available' && tool.minPlan === 'premium' && (
         <Badge tone="premium">Premium</Badge>
       )}

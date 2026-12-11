@@ -10,6 +10,9 @@ import { Badge } from '@/components/ui/Badge';
 import { ButtonLink } from '@/components/ui/Button';
 import { ToolCard } from '@/components/home/ToolExplorer';
 import { ToolWorkspace } from '@/components/tool/ToolWorkspace';
+import { JsonLd } from '@/components/seo/JsonLd';
+import { SITE_NAME, SITE_URL, absoluteUrl } from '@/lib/site';
+import type { Tool } from '@/lib/types';
 
 export function generateStaticParams() {
   return allToolSlugs().map((slug) => ({ slug }));
@@ -17,8 +20,47 @@ export function generateStaticParams() {
 
 export async function generateMetadata({ params }: PageProps<'/tools/[slug]'>): Promise<Metadata> {
   const tool = await getTool((await params).slug);
-  if (!tool) return { title: 'Tool not found' };
-  return { title: tool.name, description: `${tool.summary} Free, private, no sign-up.` };
+  if (!tool) return { title: 'Tool not found', robots: { index: false } };
+  const title = `${tool.name} online — free and private`;
+  const description = `${tool.summary} Free, private, no sign-up — files are deleted automatically after 2 hours.`;
+  const path = `/tools/${tool.slug}`;
+  return {
+    title,
+    description,
+    keywords: [tool.name, `${tool.name} online`, `${tool.name} free`, 'PDF tools'],
+    alternates: { canonical: path },
+    openGraph: { type: 'website', url: path, title: `${title} · ${SITE_NAME}`, description },
+    twitter: { card: 'summary_large_image', title: `${title} · ${SITE_NAME}`, description },
+    robots: tool.status === 'available' ? undefined : { index: false, follow: true },
+  };
+}
+
+/** The tool as a free web application, and where it sits in the site (schema.org). */
+function toolSchema(tool: Tool) {
+  const url = absoluteUrl(`/tools/${tool.slug}`);
+  return [
+    {
+      '@context': 'https://schema.org',
+      '@type': 'WebApplication',
+      name: `${tool.name} — ${SITE_NAME}`,
+      url,
+      description: tool.summary,
+      applicationCategory: 'UtilitiesApplication',
+      operatingSystem: 'Any (web browser)',
+      browserRequirements: 'Requires JavaScript',
+      isAccessibleForFree: true,
+      offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+      publisher: { '@type': 'Organization', name: SITE_NAME, url: SITE_URL },
+    },
+    {
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'All tools', item: absoluteUrl('/#tools') },
+        { '@type': 'ListItem', position: 2, name: tool.name, item: url },
+      ],
+    },
+  ];
 }
 
 const RELEASE_LABEL: Record<string, string> = {
@@ -76,6 +118,7 @@ async function ToolPageBody({ params }: Pick<PageProps<'/tools/[slug]'>, 'params
 
   return (
     <>
+      <JsonLd data={toolSchema(tool)} />
       <section className="aurora grain -mt-15 pt-15 md:-mt-18 md:pt-18">
         <div className="relative mx-auto max-w-[1280px] px-4 pt-8 pb-12 md:px-8 md:pt-12 md:pb-16 xl:px-12">
           <Link
@@ -90,7 +133,9 @@ async function ToolPageBody({ params }: Pick<PageProps<'/tools/[slug]'>, 'params
             <p className="mt-3 type-body-lg text-ink-muted">{tool.summary}</p>
             {!available && (
               <div className="mt-4 flex justify-center">
-                <Badge tone="soon">Coming soon</Badge>
+                <Badge tone="soon">
+                  {tool.status === 'unavailable' ? 'Temporarily unavailable' : 'Coming soon'}
+                </Badge>
               </div>
             )}
           </div>
@@ -103,12 +148,26 @@ async function ToolPageBody({ params }: Pick<PageProps<'/tools/[slug]'>, 'params
                 <span className="mx-auto grid size-14 place-items-center rounded-full bg-primary-50 text-primary-600 dark:bg-primary-950 dark:text-primary-300">
                   <Bell aria-hidden="true" size={26} strokeWidth={1.75} />
                 </span>
-                <h2 className="mt-5 type-h3 text-ink">We’re building {tool.name}</h2>
-                <p className="mt-2 text-ink-muted">
-                  It’s planned {RELEASE_LABEL[tool.release] ?? 'soon'}
-                  {tool.minPlan === 'premium' ? ' as part of Premium' : ''}. In the meantime, these
-                  tools are ready to use:
-                </p>
+                {tool.status === 'unavailable' ? (
+                  <>
+                    <h2 className="mt-5 type-h3 text-ink">
+                      {tool.name} is temporarily unavailable
+                    </h2>
+                    <p className="mt-2 text-ink-muted">
+                      It needs our document engine (LibreOffice), which is not running on this
+                      server right now. Every other tool works as usual, for example:
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <h2 className="mt-5 type-h3 text-ink">We’re building {tool.name}</h2>
+                    <p className="mt-2 text-ink-muted">
+                      It’s planned {RELEASE_LABEL[tool.release] ?? 'soon'}
+                      {tool.minPlan === 'premium' ? ' as part of Premium' : ''}. In the meantime,
+                      these tools are ready to use:
+                    </p>
+                  </>
+                )}
                 <div className="mt-6 flex flex-wrap justify-center gap-3">
                   {readyElsewhere.slice(0, 3).map((other) => (
                     <ButtonLink

@@ -7,6 +7,8 @@ import { SessionProvider } from '@/components/layout/SessionProvider';
 import { ToastProvider } from '@/components/ui/Toast';
 import { ErrorTracking } from '@/components/layout/ErrorTracking';
 import { getCatalogue } from '@/lib/catalogue';
+import { SITE_DESCRIPTION, SITE_NAME, SITE_TAGLINE, SITE_URL, absoluteUrl } from '@/lib/site';
+import { JsonLd } from '@/components/seo/JsonLd';
 import './globals.css';
 
 // OC-UXD-001 §4.2.1: Plus Jakarta Sans for display, Inter for UI (tabular numerals), JetBrains Mono.
@@ -26,14 +28,59 @@ const mono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
   title: {
-    default: 'OmniConvert — Every PDF tool you need, beautifully simple',
+    default: `${SITE_NAME} — ${SITE_TAGLINE}`,
     template: '%s · OmniConvert',
   },
-  description:
-    'Merge, convert and organise PDFs in seconds. No sign-up, no ads — and every file is deleted automatically after 2 hours.',
-  applicationName: 'OmniConvert',
+  description: SITE_DESCRIPTION,
+  applicationName: SITE_NAME,
+  keywords: [
+    'PDF tools',
+    'merge PDF',
+    'compress PDF',
+    'Word to PDF',
+    'PDF to Word',
+    'convert PDF online',
+    'free PDF converter',
+  ],
+  alternates: { canonical: '/' },
+  openGraph: {
+    type: 'website',
+    siteName: SITE_NAME,
+    locale: 'en_US',
+    url: '/',
+    title: `${SITE_NAME} — ${SITE_TAGLINE}`,
+    description: SITE_DESCRIPTION,
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: `${SITE_NAME} — ${SITE_TAGLINE}`,
+    description: SITE_DESCRIPTION,
+  },
+  robots: { index: true, follow: true, googleBot: { 'max-image-preview': 'large' } },
+  formatDetection: { telephone: false, email: false, address: false },
+  category: 'productivity',
 };
+
+/** Who publishes the site, and the site itself (schema.org, for search results). */
+const SITE_SCHEMA = [
+  {
+    '@context': 'https://schema.org',
+    '@type': 'Organization',
+    name: SITE_NAME,
+    url: SITE_URL,
+    logo: absoluteUrl('/icon'),
+  },
+  {
+    '@context': 'https://schema.org',
+    '@type': 'WebSite',
+    name: SITE_NAME,
+    url: SITE_URL,
+    description: SITE_DESCRIPTION,
+    inLanguage: 'en',
+  },
+];
 
 export const viewport: Viewport = {
   themeColor: [
@@ -55,6 +102,7 @@ export default async function RootLayout({ children }: LayoutProps<'/'>) {
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
       <body className="flex min-h-dvh flex-col">
+        <JsonLd data={SITE_SCHEMA} />
         <a
           href="#main"
           className="sr-only z-[60] rounded-md bg-action px-4 py-3 font-semibold text-white focus:not-sr-only focus:fixed focus:top-3 focus:left-3"

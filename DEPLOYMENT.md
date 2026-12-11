@@ -1,6 +1,128 @@
 # OmniConvert — Production Deployment Guide
 
-Document: OC-DEP-001 · Phase 9 (MVP hardening and launch) · Implements OC-SRS-001 v1.1 §2.4, §5, Appendix D
+Document: OC-DEP-001 · Implements OC-SRS-001 v1.1 §2.4, §5, Appendix D
+
+There are two ways to put OmniConvert online:
+
+- **§A — Free (current):** everything on Render's free plan, no card and no custom domain. 27 of 32 tools; the 5 Office tools wait for a machine with more memory (§A.5).
+- **§1–§5 — Paid, with your own domain:** Render paid plans and Vercel (`deploy/render-paid.yaml`).
+
+---
+
+## A. Free deployment: Render only (no card)
+
+| Part                     | Where                                     | Notes                                                       |
+| ------------------------ | ----------------------------------------- | ----------------------------------------------------------- |
+| Website (`client/`)      | Render free web service `omniconvert-web` | Also forwards `/api/v1/*` to the API (same address)          |
+| API + worker             | Render free web service `omniconvert-api` | Worker runs inside the API process (`EMBEDDED_WORKER=true`) |
+| Office engine (Gotenberg)| Not running                               | 5 tools shown as temporarily unavailable                    |
+| Database / queue / files | Neon · Upstash Redis · Backblaze B2       | Already set up (free plans, no card)                        |
+
+```
+ Browser ──https──▶ omniconvert-web.onrender.com ──/api/v1──▶ omniconvert-api.onrender.com
+                     (Next.js, SEO pages, proxy)                (Express API + worker)
+                                                                  │        │        │
+                                                                Neon   Upstash   Backblaze B2
+```
+
+**What works:** 27 of the 32 tools. **Temporarily unavailable:** Word → PDF, Excel → PDF,
+PowerPoint → PDF, HTML → PDF and PDF → PDF/A. They need LibreOffice/Chromium (Gotenberg), which
+needs about 2 GB of memory; Render's free services have 512 MB, and every free host with more
+memory (Oracle Cloud, Koyeb, Fly.io, Google Cloud Run) asks for a card. `OFFICE_TOOLS_DISABLED=true`
+marks them as unavailable in the catalogue and the API refuses them with
+`TOOL_TEMPORARILY_UNAVAILABLE`, instead of letting tasks fail. Translate PDF still gives Word files;
+its PDF output needs Gotenberg too.
+
+**Why the website forwards the API.** `onrender.com` is on the Public Suffix List, so browsers treat
+`omniconvert-web.onrender.com` and `omniconvert-api.onrender.com` as unrelated sites and refuse the
+API's sign-in and guest cookies. With `API_PROXY_TARGET` set, the browser only talks to the website;
+`client/src/app/api/v1/[...path]/route.ts` streams each request to the API (uploads, downloads,
+redirects and cookies included). The visitor's address is passed on in a header that the API trusts
+only with the shared `WEB_PROXY_KEY`.
+
+**Limits of the free plan**
+
+- Free services sleep after 15 minutes without visitors; the first visit after that takes about a
+  minute while both wake up. While the API sleeps, its worker sleeps too: queued work and the 2-hour
+  clean-up resume when it wakes. The Backblaze lifecycle rule (1 day) is the safety net.
+- 750 free instance hours a month are shared by both services; sleeping keeps them within it.
+- One job of each kind runs at a time (`WORKER_*_CONCURRENCY=1`). Measured locally: the API and
+  worker together use about 130 MB idle and about 155 MB while compressing and converting.
+- Production shares the Neon database, Upstash database and Backblaze bucket used in development.
+
+### A.1 Accounts (you)
+
+| Account                 | Used for                        | Card? |
+| ----------------------- | ------------------------------- | ----- |
+| GitHub                  | Code; Render deploys from it    | No    |
+| Render                  | Website, API and worker         | No (sign up with GitHub) |
+| Neon, Upstash, Backblaze| Database, queue, files          | No (already created) |
+
+### A.2 Create both services on Render (you, about 15 minutes)
+
+1. Merge the deployment pull request into `main`.
+2. Sign in at <https://dashboard.render.com> with GitHub and allow access to the `omniconvert`
+   repository.
+3. **New → Blueprint →** pick `omniconvert`, branch `main`. Render reads `render.yaml` and lists
+   `omniconvert-api` and `omniconvert-web`.
+4. In a terminal in the repository, print the values for the form (this shows secrets, so run it
+   yourself and paste each value into the matching field):
+
+   ```powershell
+   node deploy/production-env.mjs render
+   ```
+
+   Leave every other empty field empty: Google, Paddle, Sentry, AI, Translate and signing are
+   placeholders (§2.3–2.6).
+5. **Apply.** The first builds take about 10 minutes.
+6. If Render gave a service a different address (a suffix such as `omniconvert-web-ab12`), run
+   `node deploy/production-env.mjs render https://<web>.onrender.com https://<api>.onrender.com`
+   and update `CLIENT_URL`, `API_PUBLIC_URL` (API) and `NEXT_PUBLIC_SITE_URL`, `API_PROXY_TARGET`,
+   `API_URL` (website) under each service's **Environment** tab, then **Manual Deploy**.
+
+### A.3 Check the live site
+
+1. `https://<web>/api/v1/health` → `"database":"connected","storage":"connected","queue":"connected"`.
+2. Merge two PDFs as a guest; download; *Delete now* → the download link expires.
+3. Compress PDF and PDF → JPG finish; Word → PDF shows *Temporarily unavailable*.
+4. Sign up, sign out, sign in; the Dashboard lists the tasks.
+5. `https://<web>/robots.txt` and `/sitemap.xml` show the live address.
+
+### A.4 Search engines
+
+Add the site to Google Search Console (*URL prefix* property) and submit `https://<web>/sitemap.xml`.
+
+### A.5 Later: turning the Office tools on
+
+Needs one machine with at least 2 GB of memory for the worker and Gotenberg. The free options all
+need a card for identity checks; Oracle Cloud's Always Free Ampere VM (4 cores, 24 GB) is the best
+fit, and `deploy/oracle/` is ready for it:
+
+1. Create the VM: Ubuntu 24.04, shape VM.Standard.A1.Flex (4 OCPUs, 24 GB), public IPv4, and save
+   the generated SSH key. No inbound ports are needed: the worker only connects out.
+2. `node deploy/production-env.mjs worker`, then replace `TASK_SECRET_KEY` in
+   `deploy/oracle/worker.env` with the API's value from Render (**Environment** tab).
+3. Copy and start:
+
+   ```powershell
+   $ip = "<public IP>"; $key = "$HOME\.ssh\omniconvert-oracle.key"
+   scp -i $key deploy/oracle/setup.sh ubuntu@${ip}:~/
+   ssh -i $key ubuntu@$ip "sudo mkdir -p /opt/omniconvert/deploy/oracle && sudo chown -R ubuntu /opt/omniconvert"
+   scp -i $key deploy/oracle/worker.env ubuntu@${ip}:/opt/omniconvert/deploy/oracle/worker.env
+   ssh -i $key ubuntu@$ip "bash setup.sh"
+   ```
+
+   The logs (`sudo docker compose -f /opt/omniconvert/deploy/oracle/docker-compose.yml logs worker`)
+   should show *Gotenberg reachable* and *OmniConvert worker started*.
+4. On Render set `OFFICE_TOOLS_DISABLED=false` on both services and `EMBEDDED_WORKER=false` on the
+   API, then redeploy. Oracle may reclaim an Always Free VM that stays almost idle for 7 days;
+   upgrading the account to Pay As You Go prevents that.
+
+---
+
+## Paid deployment with your own domain
+
+The sections below use `deploy/render-paid.yaml` and Vercel.
 
 This guide puts OmniConvert online with:
 
@@ -59,7 +181,7 @@ Check each provider's current prices before you commit.
       testing never touches real users. Use its connection string with `sslmode=verify-full`.
 - [ ] **New production secrets.** Never reuse the values in your local `server/.env`. Render
       generates `JWT_SECRET`, `GUEST_SESSION_SECRET` and `TASK_SECRET_KEY` for you (see
-      `render.yaml`).
+      `deploy/render-paid.yaml`).
 - [ ] **Open items in [SECURITY.md](SECURITY.md).** Read the ASVS review's open items and decide
       which must be closed before launch.
 - [ ] **Security contact.** Add a real reporting address to the "Found a problem?" section of
@@ -69,7 +191,7 @@ Check each provider's current prices before you commit.
 
 ## 2. Deploy the API, worker and Gotenberg on Render
 
-The repository contains `render.yaml`, a Render **Blueprint** that creates all three services.
+The repository contains `deploy/render-paid.yaml`, a Render **Blueprint** that creates all three services.
 
 1. Push `main` to GitHub (already done if the Phase 9 pull request is merged).
 2. In Render: **New → Blueprint**, connect GitHub, choose `DanyaalKarim/omniconvert`.
@@ -153,7 +275,7 @@ file names (see SECURITY.md).
 
 ### 2.6 Optional: AI Summarizer, Translate PDF and a signing certificate
 
-All on the **worker** (render.yaml lists them). Leave a group empty to keep that tool off.
+All on the **worker** (deploy/render-paid.yaml lists them; on the free setup they go in worker.env). Leave a group empty to keep that tool off.
 
 | Variable | Value |
 | --- | --- |
@@ -317,7 +439,7 @@ Railway runs the same three back-end services from this repository:
 3. **Worker service:** variable `RAILWAY_DOCKERFILE_PATH=worker/Dockerfile`, no public domain.
 4. **Gotenberg service:** Settings → Root Directory `docker/gotenberg` (its image copies the
    `fonts/` folder next to the Dockerfile), at least 2 GB of memory, no public domain, start
-   command as in `render.yaml` (`dockerCommand`). Set
+   command as in `deploy/render-paid.yaml` (`dockerCommand`). Set
    `GOTENBERG_URL=http://${{gotenberg.RAILWAY_PRIVATE_DOMAIN}}:3000` on the API and the worker.
    If the worker cannot reach it, check Railway's private-networking settings for the project.
 5. Add the custom domain `api.<your-domain>` to the API service. The website stays on Vercel.

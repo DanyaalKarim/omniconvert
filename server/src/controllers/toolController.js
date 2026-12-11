@@ -5,7 +5,7 @@
  */
 
 const { CATALOGUE, CATEGORIES, planAllows } = require('../config/catalogue');
-const { TASK_TOOLS, UPLOAD_TOOLS, FILE_TYPES } = require('../config/tools');
+const { TASK_TOOLS, UPLOAD_TOOLS, FILE_TYPES, isToolOffline } = require('../config/tools');
 const { limitsFor } = require('../config/plans');
 const { HttpError } = require('../utils/httpError');
 const { sendSuccess } = require('../utils/respond');
@@ -36,6 +36,7 @@ function describeOption(key, spec) {
 function describeTool(entry, tier) {
   const task = TASK_TOOLS[entry.slug];
   const available = Boolean(task);
+  const offline = available && isToolOffline(entry.slug);
   const limits = limitsFor(tier);
   return {
     id: entry.id,
@@ -46,8 +47,8 @@ function describeTool(entry, tier) {
     release: entry.release,
     priority: entry.priority,
     minPlan: entry.minPlan,
-    status: available ? 'available' : 'coming_soon',
-    canUse: available && planAllows(entry.minPlan, tier),
+    status: offline ? 'unavailable' : available ? 'available' : 'coming_soon',
+    canUse: available && !offline && planAllows(entry.minPlan, tier),
     accepts: available
       ? UPLOAD_TOOLS[entry.slug].accepts.map((key) => ({
           type: key,

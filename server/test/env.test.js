@@ -45,9 +45,9 @@ describe('loadConfig (FR-SYS-03 / FR-SYS-04)', () => {
     );
   });
 
-  it('requires storage, Redis, Gotenberg and the task secret key in production', () => {
+  it("requires storage, Redis and the task secret key in production (Gotenberg is the worker's)", () => {
     expect(() => loadConfig({ ...base, NODE_ENV: 'production' })).toThrow(
-      /STORAGE_ENDPOINT.*REDIS_URL.*GOTENBERG_URL.*TASK_SECRET_KEY/
+      /STORAGE_ENDPOINT.*REDIS_URL.*TASK_SECRET_KEY/
     );
   });
 

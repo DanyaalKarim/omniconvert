@@ -84,7 +84,8 @@ export interface Tool {
   release: 'MVP' | 'v1' | 'v2' | 'Future';
   priority: string;
   minPlan: Plan | null;
-  status: 'available' | 'coming_soon';
+  /** `unavailable`: built, but its engine is not running on this server (OFFICE_TOOLS_DISABLED). */
+  status: 'available' | 'coming_soon' | 'unavailable';
   canUse: boolean;
   accepts: FileTypeInfo[];
   options: ToolOption[];

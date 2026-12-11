@@ -61,6 +61,13 @@ const server = app.listen(config.port, () => {
   logger.info(`OmniConvert API listening on http://localhost:${config.port} (${config.nodeEnv})`);
 });
 
+// Free hosting (DEPLOYMENT.md §A): no separate worker service, so the worker runs inside this
+// process. It reads the same environment and handles its own shutdown on SIGTERM.
+if (process.env.EMBEDDED_WORKER === 'true') {
+  require('../worker/index.js');
+  logger.info('Worker running inside the API process (EMBEDDED_WORKER)');
+}
+
 let shuttingDown = false;
 function shutdown(signal) {
   if (shuttingDown) return;
@@ -71,9 +78,11 @@ function shutdown(signal) {
     rateLimitRedis?.disconnect();
     await pool.end().catch(() => {});
     await flushErrorTracking().catch(() => {});
-    process.exit(0);
+    // The embedded worker exits the process itself once its jobs are done.
+    if (process.env.EMBEDDED_WORKER !== 'true') process.exit(0);
   });
-  setTimeout(() => process.exit(0), 5000).unref(); // bounded grace period
+  // Bounded grace period (longer when the embedded worker may be finishing a job).
+  setTimeout(() => process.exit(0), process.env.EMBEDDED_WORKER === 'true' ? 30000 : 5000).unref();
 }
 process.on('SIGINT', () => shutdown('SIGINT'));
 process.on('SIGTERM', () => shutdown('SIGTERM'));

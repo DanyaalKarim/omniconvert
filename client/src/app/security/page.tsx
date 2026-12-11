@@ -22,6 +22,7 @@ import { ButtonLink } from '@/components/ui/Button';
 
 export const metadata: Metadata = {
   title: 'Security & privacy',
+  alternates: { canonical: '/security' },
   description:
     'How OmniConvert protects your files: encrypted transfer, automatic processing, private download links and deletion within 2 hours.',
 };

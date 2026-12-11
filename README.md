@@ -103,6 +103,6 @@ Requires Node.js 20+ (see `.nvmrc`).
 6. In a third terminal, start the website: `npm run dev:client`, then open http://localhost:3000. `CLIENT_URL` in `server/.env` must be `http://localhost:3000`; see `client/.env.example` to point the site at another API.
 7. For Word → PDF, start the Office engine with Docker Desktop running: `docker compose up -d gotenberg`, and set `GOTENBERG_URL=http://localhost:3001` in `server/.env`. It listens on this computer only.
 
-To put the site online (Vercel for the website; Render or Railway for the API, worker and Gotenberg), follow [DEPLOYMENT.md](DEPLOYMENT.md).
+To put the site online for free on Render (no card; the five Office tools stay off until a bigger machine is added), follow [DEPLOYMENT.md §A](DEPLOYMENT.md#a-free-deployment-render-only-no-card). A paid setup with your own domain is described there too.
 
 Other scripts (run from the root): `npm test`, `npm run lint`, `npm run typecheck`, `npm run format`, `npm run build:client`. New migrations: `npm run migrate:create -w server -- <name>` (SQL files in `server/migrations`).

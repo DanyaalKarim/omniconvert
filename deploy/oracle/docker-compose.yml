@@ -1,0 +1,48 @@
+# OmniConvert worker + Gotenberg on an Oracle Cloud Always Free VM (Ampere A1, arm64).
+# Run from this folder:  docker compose up -d --build
+# Nothing here listens on a public port: the worker connects out to Neon, Upstash and
+# Backblaze, and reaches Gotenberg on the private Docker network only.
+name: omniconvert
+
+services:
+  gotenberg:
+    build:
+      context: ../../docker/gotenberg
+    image: omniconvert/gotenberg:prod
+    command:
+      - gotenberg
+      - --api-timeout=180s
+      - --api-disable-health-check-logging=true
+      - --libreoffice-auto-start=true
+      - --libreoffice-restart-after=10
+      - --chromium-disable-javascript=true
+      - '--chromium-deny-list=^(file:(?!///tmp/)|(https?|wss?|ftp)://(localhost|127\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.|169\.254\.|0\.|\[|[^/]*\.internal|[^/]*\.local|metadata|gotenberg|worker)).*'
+      - --log-level=warn
+    expose:
+      - '3000'
+    mem_limit: 4g
+    restart: always
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://localhost:3000/health']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging: &logging
+      driver: json-file
+      options: { max-size: '10m', max-file: '3' }
+
+  worker:
+    build:
+      context: ../..
+      dockerfile: worker/Dockerfile
+    image: omniconvert/worker:prod
+    env_file: worker.env
+    environment:
+      NODE_ENV: production
+      GOTENBERG_URL: http://gotenberg:3000
+    depends_on:
+      gotenberg:
+        condition: service_healthy
+    mem_limit: 8g
+    restart: always
+    logging: *logging

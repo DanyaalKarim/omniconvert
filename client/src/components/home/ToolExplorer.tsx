@@ -13,7 +13,7 @@ import { useToolSearch } from './ToolSearch';
 import { cn } from '@/lib/cn';
 
 export function ToolCard({ tool, index = 0 }: { tool: Tool; index?: number }) {
-  const soon = tool.status === 'coming_soon';
+  const soon = tool.status !== 'available';
   return (
     <Link
       href={`/tools/${tool.slug}`}
@@ -32,7 +32,7 @@ export function ToolCard({ tool, index = 0 }: { tool: Tool; index?: number }) {
           className="transition-transform duration-200 group-hover:scale-106 motion-reduce:group-hover:scale-100"
         />
         {soon ? (
-          <Badge tone="soon">Coming soon</Badge>
+          <Badge tone="soon">{tool.status === 'unavailable' ? 'Unavailable' : 'Coming soon'}</Badge>
         ) : tool.minPlan === 'premium' ? (
           <Badge tone="premium">Premium</Badge>
         ) : tool.release === 'MVP' ? null : (
