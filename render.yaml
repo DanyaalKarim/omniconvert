@@ -113,7 +113,8 @@ services:
     region: singapore
     plan: free
     # The website imports the API's catalogue modules, so both workspaces are installed.
-    buildCommand: npm ci -w client -w server && npm run build -w client
+    # NODE_ENV=production would skip the build tools (Tailwind, TypeScript): include them.
+    buildCommand: npm ci --include=dev -w client -w server && npm run build -w client
     startCommand: npm start -w client
     healthCheckPath: /
     autoDeploy: true
