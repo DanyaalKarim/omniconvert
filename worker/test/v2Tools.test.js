@@ -28,7 +28,7 @@ import {
   numberText,
 } from '../src/processors/pageTools.js';
 import { createProcessors } from '../src/processors/index.js';
-import { openDocument, pageText } from '../src/engines/pdfjs.js';
+import { openDocument, pageText, renderPage } from '../src/engines/pdfjs.js';
 import { makePdf, reportPdf, scannedPdf, fakeGotenberg } from './helpers.mjs';
 
 let workDir;
@@ -292,6 +292,99 @@ describe('Edit PDF (T23)', () => {
         workDir,
       })
     ).rejects.toMatchObject({ code: 'PAGE_OUT_OF_RANGE' });
+  });
+
+  it('rewrites existing text, adds a picture and draws, also on a turned page', async () => {
+    const source = await PDFDocument.create();
+    const sheet = source.addPage([600, 800]);
+    sheet.drawText('Old price 100', { x: 60, y: 700, size: 20 });
+    source.addPage([600, 800]).setRotation(degrees(90));
+    const png = await sharp({
+      create: { width: 40, height: 20, channels: 3, background: '#00ff00' },
+    })
+      .png()
+      .toBuffer();
+    const image = `data:image/png;base64,${png.toString('base64')}`;
+    const picture = { type: 'image', x: 0.5, y: 0.5, w: 0.2, h: 0.1, image };
+    const line = {
+      type: 'draw',
+      points: [
+        [0.1, 0.8],
+        [0.9, 0.8],
+      ],
+      color: '#ff0000',
+      width: 8,
+    };
+    const result = await editPdf({
+      inputs: [await write('old.pdf', Buffer.from(await source.save()))],
+      options: {
+        edits: [
+          {
+            type: 'replace',
+            page: 1,
+            x: 0.1,
+            y: 0.1,
+            w: 0.25,
+            h: 0.032,
+            baseline: 0.125,
+            text: 'New price 250',
+            size: 20,
+            color: '#000000',
+            background: '#ffffff',
+            font: 'sans',
+            bold: false,
+          },
+          ...[1, 2].flatMap((page) => [
+            { ...picture, page },
+            { ...line, page },
+          ]),
+        ],
+      },
+      workDir,
+    });
+    expect((await texts(result.outputs[0].path))[0]).toContain('New price 250');
+    expect(result.fidelity.notes.join(' ')).toMatch(/Redact PDF/);
+
+    const doc = await openDocument({ path: result.outputs[0].path, name: 'out.pdf' });
+    try {
+      for (const number of [1, 2]) {
+        const drawn = await renderPage(doc, await doc.pdf.getPage(number), { dpi: 72 });
+        const { data, info } = await sharp(drawn.png).removeAlpha().raw().toBuffer({
+          resolveWithObject: true,
+        });
+        const at = (x, y) => {
+          const i = (Math.floor(y * info.height) * info.width + Math.floor(x * info.width)) * 3;
+          return [...data.subarray(i, i + 3)];
+        };
+        expect(at(0.6, 0.55)).toEqual([0, 255, 0]);
+        expect(at(0.45, 0.55)).toEqual([255, 255, 255]);
+        expect(at(0.5, 0.8)).toEqual([255, 0, 0]);
+      }
+    } finally {
+      await doc.close();
+    }
+  });
+
+  it('refuses a picture it cannot read', async () => {
+    await expect(
+      editPdf({
+        inputs: [await write('one.pdf', await makePdf([595]))],
+        options: {
+          edits: [
+            {
+              type: 'image',
+              page: 1,
+              x: 0,
+              y: 0,
+              w: 0.1,
+              h: 0.1,
+              image: 'data:image/png;base64,AAAA',
+            },
+          ],
+        },
+        workDir,
+      })
+    ).rejects.toMatchObject({ code: 'IMAGE_UNREADABLE' });
   });
 });
 

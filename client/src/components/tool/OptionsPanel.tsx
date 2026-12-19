@@ -13,7 +13,7 @@ const NO_OPTIONS: Record<string, string> = {
   'rotate-pdf':
     'Turn each file with the rotate buttons on its tile. Every page of that file turns by the same amount.',
   'organize-pdf': 'Arrange the pages in the editor beside your file.',
-  'edit-pdf': 'Add text and boxes in the editor below your file.',
+  'edit-pdf': 'Change text, add pictures or draw in the editor below your file.',
   'sign-pdf': 'Create your signature and place it in the editor below your file.',
   'repair-pdf': 'No settings needed — we rebuild the file and save every page we can read.',
   'compare-pdf': 'Add the original first, then the changed version. Drag tiles to swap them.',

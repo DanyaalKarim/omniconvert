@@ -666,8 +666,8 @@ export function SignatureEditor({
                       onKeyDown={(event) => onBoxKey(event, index)}
                       onFocus={() => setSelected(index)}
                       className={cn(
-                        'absolute cursor-move rounded-[2px] outline-none ring-1 ring-brand/40 focus-visible:ring-2 focus-visible:ring-focus',
-                        selected === index && 'ring-2 ring-brand'
+                        'absolute cursor-move rounded-[2px] outline-none ring-1 ring-action/40 focus-visible:ring-2 focus-visible:ring-focus',
+                        selected === index && 'ring-2 ring-action'
                       )}
                       style={{
                         left: `${placement.x * 100}%`,

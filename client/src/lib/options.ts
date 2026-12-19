@@ -49,7 +49,7 @@ export function structuredProblem(
 }
 
 const EDITOR_PROMPTS: Record<string, string> = {
-  edit: 'Add text or a box on a page first',
+  edit: 'Make a change on a page first',
   redact: 'Mark at least one area or enter a word to find',
   crop: 'Draw the crop area on the page first',
   pages: 'Keep at least one page',

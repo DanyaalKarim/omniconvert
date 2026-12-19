@@ -2,15 +2,25 @@
 /**
  * On-page editor for Edit PDF (T23), Redact PDF (T25) and Crop PDF (T17).
  * The page is drawn in the browser; boxes are drawn by dragging, text is placed by clicking.
+ * Edit PDF also changes existing lines of text (covered and written again), adds pictures, and
+ * draws with a pen. Placed items are dragged to move them; the corner of a box resizes it.
  * Positions are kept as fractions of the page as shown, so they don't depend on zoom.
  *
- * Keyboard (WCAG 2.1.1): "Add box" / "Add text" place an item in the middle of the page; a
+ * Keyboard (WCAG 2.1.1): each line of text is a button; "Add box" / "Add text" / image place an item in the middle of the page; a
  * focused box moves with the arrow keys and resizes with Shift + arrows; Delete removes it.
  * Every item is also listed beside the page with its own controls.
  */
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
-import { ChevronLeft, ChevronRight, Square, Trash2, Type } from 'lucide-react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type KeyboardEvent,
+  type PointerEvent,
+} from 'react';
+import { ChevronLeft, ChevronRight, ImagePlus, Square, Trash2, Type } from 'lucide-react';
 import { openPdf, renderPdfPage, type PdfDocument } from '@/lib/pdfPreview';
+import { pageTextRuns, pictureToSend, runColours, type TextRun } from '@/lib/pdfText';
 import { cn } from '@/lib/cn';
 import { Button } from '@/components/ui/Button';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
@@ -34,10 +44,43 @@ export type RectEdit = Box & {
   stroke: string | null;
   opacity: number;
 };
-export type Edit = TextEdit | RectEdit;
+/** An existing line of text, covered and written again. */
+export type ReplaceEdit = Box &
+  Omit<TextEdit, 'type'> & { type: 'replace'; baseline: number; background: string };
+export type ImageEdit = Box & { type: 'image'; page: number; image: string };
+export type DrawEdit = {
+  type: 'draw';
+  page: number;
+  points: [number, number][];
+  color: string;
+  width: number;
+};
+export type Edit = TextEdit | RectEdit | ReplaceEdit | ImageEdit | DrawEdit;
 export type Region = Box & { page: number };
 
 type Mode = 'edit' | 'redact' | 'crop';
+type EditTool = 'change' | 'text' | 'image' | 'pen' | 'box';
+
+const TOOLS: { value: EditTool; label: string; help: string }[] = [
+  { value: 'change', label: 'Change text', help: 'Click a line of text on the page to change it.' },
+  {
+    value: 'text',
+    label: 'Add text',
+    help: 'Click on the page to place text, then type it in the list.',
+  },
+  { value: 'image', label: 'Image', help: 'Choose a picture, then drag it where you want it.' },
+  { value: 'pen', label: 'Pen', help: 'Draw on the page with your mouse, pen or finger.' },
+  { value: 'box', label: 'Box', help: 'Drag on the page to draw a box.' },
+];
+/** All changes together, as JSON (the API accepts 600 000 characters). */
+const MAX_EDITS = 590_000;
+const MAX_POINTS = 2000;
+const FONT_CSS = {
+  serif: 'Georgia, "Times New Roman", serif',
+  mono: 'ui-monospace, monospace',
+  sans: 'Helvetica, Arial, sans-serif',
+} as const;
+const SIZES = [8, 10, 12, 14, 18, 24, 32, 48];
 
 const PAGE_WIDTH = 560;
 const STEP = 0.01;
@@ -86,12 +129,26 @@ export function PageEditor({
   const [image, setImage] = useState<{ url: string; widthPt: number; heightPt: number } | null>(
     null
   );
-  const [tool, setTool] = useState<'box' | 'text'>(mode === 'edit' ? 'text' : 'box');
+  const [tool, setTool] = useState<EditTool>(mode === 'edit' ? 'change' : 'box');
   const [boxStyle, setBoxStyle] = useState<BoxStyle>('whiteout');
   const [draft, setDraft] = useState<Box | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const surface = useRef<HTMLDivElement>(null);
   const dragStart = useRef<{ x: number; y: number } | null>(null);
+  const [runs, setRuns] = useState<{ page: number; runs: TextRun[] } | null>(null);
+  const [penColor, setPenColor] = useState('#1d4ed8');
+  const [penWidth, setPenWidth] = useState(2);
+  const [stroke, setStroke] = useState<[number, number][] | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  /** A placed item being moved or resized, as it was when the drag began. */
+  const moving = useRef<{
+    index: number;
+    from: { x: number; y: number };
+    box: Box;
+    edit?: Edit;
+    resize: boolean;
+  } | null>(null);
   const total = doc?.numPages ?? pageCount ?? 1;
 
   useEffect(() => {
@@ -122,12 +179,17 @@ export function PageEditor({
       }
       current = result.url;
       setImage(result);
+      if (mode === 'edit') {
+        pageTextRuns(doc, page)
+          .then((found) => !cancelled && setRuns({ page, runs: found }))
+          .catch(() => !cancelled && setRuns({ page, runs: [] }));
+      }
     });
     return () => {
       cancelled = true;
       if (current) URL.revokeObjectURL(current);
     };
-  }, [doc, page]);
+  }, [doc, page, mode]);
 
   // The items on this page, with their index in the full list.
   const edits = mode === 'edit' ? ((value as Edit[] | undefined) ?? []) : [];
@@ -136,14 +198,14 @@ export function PageEditor({
   const items: { index: number; box: Box; edit?: Edit }[] =
     mode === 'edit'
       ? edits.flatMap((edit, index) =>
-          edit.page === page
+          edit.page === page && edit.type !== 'draw'
             ? [
                 {
                   index,
                   edit,
                   box:
-                    edit.type === 'rect'
-                      ? edit
+                    edit.type !== 'text'
+                      ? { x: edit.x, y: edit.y, w: edit.w, h: edit.h }
                       : {
                           x: edit.x,
                           y: edit.y,
@@ -159,6 +221,65 @@ export function PageEditor({
         : area && page === 1
           ? [{ index: 0, box: area }]
           : [];
+
+  const drawings =
+    mode === 'edit'
+      ? edits.filter((edit): edit is DrawEdit => edit.type === 'draw' && edit.page === page)
+      : [];
+  const pageRuns = runs?.page === page ? runs.runs : null;
+  const changed = (run: TextRun) =>
+    edits.some(
+      (edit) =>
+        edit.type === 'replace' && edit.page === page && edit.x === run.x && edit.y === run.y
+    );
+
+  /** Adds an edit unless everything together would be too large to send. */
+  function append(edit: Edit): boolean {
+    const next = [...edits, edit];
+    if (JSON.stringify(next).length > MAX_EDITS) {
+      setProblem('That is too much for one go. Save these changes first, then edit the new PDF.');
+      return false;
+    }
+    setProblem(null);
+    onChange(next);
+    setSelected(edits.length);
+    return true;
+  }
+
+  function focusText(index: number) {
+    requestAnimationFrame(() => document.getElementById(`edit-text-${index}`)?.focus());
+  }
+
+  async function changeRun(run: TextRun) {
+    const colours = image
+      ? await runColours(image.url, run)
+      : { color: '#000000', background: '#ffffff' };
+    if (append({ type: 'replace', page, ...run, ...colours })) focusText(edits.length);
+  }
+
+  async function onPicture(event: ChangeEvent<HTMLInputElement>) {
+    const picked = event.target.files?.[0];
+    event.target.value = '';
+    if (!picked) return;
+    try {
+      const { image: picture, ratio } = await pictureToSend(picked);
+      const shape = (image?.widthPt ?? 595) / (image?.heightPt ?? 842);
+      let w = 0.4;
+      let h = (w * shape) / ratio;
+      if (h > 0.6) {
+        w *= 0.6 / h;
+        h = 0.6;
+      }
+      append({
+        type: 'image',
+        page,
+        ...fit({ x: 0.5 - w / 2, y: 0.5 - h / 2, w, h }),
+        image: picture,
+      });
+    } catch (err) {
+      setProblem(err instanceof Error ? err.message : 'That picture could not be opened.');
+    }
+  }
 
   function addBox(box: Box) {
     const fitted = fit(box);
@@ -199,7 +320,7 @@ export function PageEditor({
       },
     ]);
     setSelected(edits.length);
-    requestAnimationFrame(() => document.getElementById(`edit-text-${edits.length}`)?.focus());
+    focusText(edits.length);
   }
 
   function replace(index: number, next: Edit | Region | Box) {
@@ -227,11 +348,24 @@ export function PageEditor({
     if (event.target !== event.currentTarget || (mode === 'crop' && page !== 1)) return;
     const start = point(event);
     if (mode === 'edit' && tool === 'text') return addText(start.x, start.y);
+    if (mode === 'edit' && (tool === 'change' || tool === 'image')) return;
     event.currentTarget.setPointerCapture(event.pointerId);
+    if (mode === 'edit' && tool === 'pen') {
+      setStroke([[round(start.x), round(start.y)]]);
+      return;
+    }
     dragStart.current = start;
     setDraft({ ...start, w: 0, h: 0 });
   }
   function onPointerMove(event: PointerEvent<HTMLDivElement>) {
+    if (stroke) {
+      const { x, y } = point(event);
+      const [lastX, lastY] = stroke[stroke.length - 1];
+      if (Math.hypot(x - lastX, y - lastY) > 0.002 && stroke.length < MAX_POINTS) {
+        setStroke([...stroke, [round(x), round(y)]]);
+      }
+      return;
+    }
     if (!dragStart.current) return;
     const end = point(event);
     const start = dragStart.current;
@@ -243,9 +377,58 @@ export function PageEditor({
     });
   }
   function onPointerUp() {
+    if (stroke) {
+      if (stroke.length > 1) {
+        append({ type: 'draw', page, points: stroke, color: penColor, width: penWidth });
+      }
+      setStroke(null);
+      return;
+    }
     if (draft && draft.w > 0.01 && draft.h > 0.01) addBox(draft);
     dragStart.current = null;
     setDraft(null);
+  }
+
+  function place(index: number, next: Box, edit?: Edit) {
+    replace(
+      index,
+      edit ? ({ ...edit, ...next } as Edit) : mode === 'redact' ? { page, ...next } : next
+    );
+  }
+
+  function onItemDown(
+    event: PointerEvent<HTMLButtonElement>,
+    index: number,
+    box: Box,
+    edit?: Edit
+  ) {
+    if (edit?.type === 'replace') return; // stays where the old text was
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    const resize = (event.target as HTMLElement).dataset.resize !== undefined;
+    moving.current = { index, from: point(event), box, edit, resize };
+    setSelected(index);
+  }
+  function onItemMove(event: PointerEvent<HTMLButtonElement>) {
+    const drag = moving.current;
+    if (!drag) return;
+    const to = point(event);
+    const dx = to.x - drag.from.x;
+    const dy = to.y - drag.from.y;
+    if (Math.abs(dx) < 0.002 && Math.abs(dy) < 0.002) return;
+    const { box, edit, index } = drag;
+    if (edit?.type === 'text') {
+      replace(index, { ...edit, x: round(clamp(edit.x + dx)), y: round(clamp(edit.y + dy)) });
+    } else if (drag.resize) {
+      const w = clamp(box.w + dx, 0.01, 1 - box.x);
+      // Pictures keep their shape.
+      const h = edit?.type === 'image' ? (w * box.h) / box.w : clamp(box.h + dy, 0.01, 1 - box.y);
+      if (box.y + h <= 1) place(index, fit({ ...box, w, h }), edit);
+    } else {
+      place(index, fit({ ...box, x: box.x + dx, y: box.y + dy }), edit);
+    }
+  }
+  function onItemUp() {
+    moving.current = null;
   }
 
   function onBoxKey(event: KeyboardEvent, index: number, box: Box, edit?: Edit) {
@@ -259,7 +442,7 @@ export function PageEditor({
       ArrowUp: [0, -STEP],
       ArrowDown: [0, STEP],
     }[event.key];
-    if (!delta) return;
+    if (!delta || edit?.type === 'replace') return;
     event.preventDefault();
     const [dx, dy] = delta;
     if (edit?.type === 'text') {
@@ -272,7 +455,7 @@ export function PageEditor({
     const moved = event.shiftKey
       ? fit({ ...box, w: box.w + dx, h: box.h + dy })
       : fit({ ...box, x: box.x + dx, y: box.y + dy });
-    replace(index, edit ? { ...edit, ...moved } : mode === 'redact' ? { page, ...moved } : moved);
+    place(index, moved, edit);
   }
 
   if (failed) {
@@ -291,9 +474,9 @@ export function PageEditor({
   }[mode];
   const help = {
     edit:
-      tool === 'text'
-        ? 'Click on the page to place text, then type it in the list.'
-        : 'Drag on the page to draw a box.',
+      tool === 'change' && pageRuns?.length === 0
+        ? 'No text was found on this page. It may be a scan: use Box (white-out) and Add text instead.'
+        : (TOOLS.find((item) => item.value === tool)?.help ?? ''),
     redact:
       'Drag over anything that must be removed. Everything under a black box is deleted for good.',
     crop: 'Drag on the first page to choose what to keep.',
@@ -312,15 +495,14 @@ export function PageEditor({
           <p className="mt-1 text-sm text-ink-muted">{help}</p>
         </div>
         {mode === 'edit' && (
-          <SegmentedControl
-            label="Add"
-            value={tool}
-            onChange={(next) => setTool(next as 'box' | 'text')}
-            options={[
-              { value: 'text', label: 'Text' },
-              { value: 'box', label: 'Box' },
-            ]}
-          />
+          <div className="w-full">
+            <SegmentedControl
+              label="Tool"
+              value={tool}
+              onChange={(next) => setTool(next as EditTool)}
+              options={TOOLS}
+            />
+          </div>
         )}
       </div>
       {mode === 'edit' && tool === 'box' && (
@@ -337,6 +519,37 @@ export function PageEditor({
         </div>
       )}
 
+      {mode === 'edit' && tool === 'pen' && (
+        <div className="mt-4 flex flex-wrap items-center gap-4 text-sm text-ink-muted">
+          <label className="flex items-center gap-2">
+            Pen colour
+            <input
+              type="color"
+              value={penColor}
+              onChange={(event) => setPenColor(event.target.value)}
+              className="h-7 w-9 cursor-pointer rounded-sm"
+            />
+          </label>
+          <label className="flex items-center gap-2">
+            Thickness
+            <select
+              value={penWidth}
+              onChange={(event) => setPenWidth(Number(event.target.value))}
+              className="rounded-sm bg-surface px-2 py-1 text-ink ring-1 ring-line dark:bg-sunken"
+            >
+              <option value={1}>Thin</option>
+              <option value={2}>Medium</option>
+              <option value={5}>Thick</option>
+            </select>
+          </label>
+        </div>
+      )}
+      {problem && (
+        <p role="alert" className="mt-4 text-sm text-danger-fg">
+          {problem}
+        </p>
+      )}
+
       <div className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1fr)_240px]">
         <div>
           <div className="mx-auto w-full" style={{ maxWidth: PAGE_WIDTH }}>
@@ -346,7 +559,11 @@ export function PageEditor({
               aria-label={`Page ${page} of ${total}. ${help}`}
               className={cn(
                 'relative w-full touch-none select-none overflow-hidden rounded-md bg-white shadow-e2 ring-1 ring-line',
-                mode === 'edit' && tool === 'text' ? 'cursor-text' : 'cursor-crosshair'
+                mode === 'edit' && tool === 'text'
+                  ? 'cursor-text'
+                  : mode === 'edit' && (tool === 'change' || tool === 'image')
+                    ? 'cursor-default'
+                    : 'cursor-crosshair'
               )}
               style={{ aspectRatio: image ? `${image.widthPt} / ${image.heightPt}` : '1 / 1.414' }}
               onPointerDown={onPointerDown}
@@ -372,10 +589,32 @@ export function PageEditor({
                   }}
                 />
               )}
+              {mode === 'edit' &&
+                tool === 'change' &&
+                pageRuns
+                  ?.filter((run) => !changed(run))
+                  .map((run) => (
+                    <button
+                      key={`${run.x}-${run.y}`}
+                      type="button"
+                      aria-label={`Change “${run.text}”`}
+                      onClick={() => void changeRun(run)}
+                      className="absolute cursor-text rounded-[2px] outline-none border border-dashed border-action hover:bg-action/15 focus-visible:ring-2 focus-visible:ring-focus"
+                      style={{
+                        left: `${run.x * 100}%`,
+                        top: `${run.y * 100}%`,
+                        width: `${run.w * 100}%`,
+                        height: `${run.h * 100}%`,
+                      }}
+                    />
+                  ))}
               {items.map(({ index, box, edit }) => {
-                const label =
-                  edit?.type === 'text'
-                    ? `Text “${edit.text}”`
+                const isText = edit?.type === 'text' || edit?.type === 'replace';
+                const fixed = edit?.type === 'replace';
+                const label = isText
+                  ? `Text “${edit.text}”`
+                  : edit?.type === 'image'
+                    ? 'Picture'
                     : mode === 'redact'
                       ? `Area to remove ${index + 1}`
                       : mode === 'crop'
@@ -385,15 +624,26 @@ export function PageEditor({
                   <button
                     key={index}
                     type="button"
-                    aria-label={`${label}. Arrow keys move it${edit?.type === 'text' ? '' : ', Shift and arrows resize it'}; Delete removes it.`}
+                    aria-label={
+                      fixed
+                        ? `${label}. Delete brings the old text back.`
+                        : `${label}. Arrow keys move it${isText ? '' : ', Shift and arrows resize it'}; Delete removes it.`
+                    }
                     aria-pressed={selected === index}
                     onClick={() => setSelected(index)}
                     onKeyDown={(event) => onBoxKey(event, index, box, edit)}
+                    onPointerDown={(event) => onItemDown(event, index, box, edit)}
+                    onPointerMove={onItemMove}
+                    onPointerUp={onItemUp}
+                    onPointerCancel={onItemUp}
                     className={cn(
                       'absolute rounded-[2px] outline-none focus-visible:ring-2 focus-visible:ring-focus',
+                      !fixed && 'cursor-move',
+                      // The pen draws over placed items instead of moving them.
+                      mode === 'edit' && tool === 'pen' && 'pointer-events-none',
                       mode === 'redact' && 'bg-black',
                       mode === 'crop' && 'ring-2 ring-white ring-offset-1 ring-offset-black/40',
-                      selected === index && 'ring-2 ring-brand'
+                      selected === index && 'ring-2 ring-action'
                     )}
                     style={{
                       left: `${box.x * 100}%`,
@@ -407,21 +657,43 @@ export function PageEditor({
                             border: edit.stroke ? `2px solid ${edit.stroke}` : undefined,
                           }
                         : {}),
+                      ...(fixed ? { background: edit.background } : {}),
                     }}
                   >
-                    {edit?.type === 'text' && (
+                    {edit?.type === 'image' && (
+                      // eslint-disable-next-line @next/next/no-img-element -- a data URL
+                      <img
+                        src={edit.image}
+                        alt=""
+                        className="pointer-events-none size-full"
+                        draggable={false}
+                      />
+                    )}
+                    {selected === index && !isText && (
                       <span
-                        className="block whitespace-pre text-left leading-[1.2]"
+                        data-resize=""
+                        aria-hidden="true"
+                        className="absolute -bottom-1.5 -right-1.5 size-4 cursor-nwse-resize rounded-full border-2 border-white bg-action shadow-e1"
+                      />
+                    )}
+                    {isText && (
+                      <span
+                        className={cn(
+                          'block whitespace-pre text-left leading-[1.2]',
+                          fixed && 'absolute left-0'
+                        )}
                         style={{
+                          ...(fixed
+                            ? {
+                                top:
+                                  (edit.baseline - edit.y) * (image?.heightPt ?? 842) * scale -
+                                  edit.size * scale * 0.95,
+                              }
+                            : {}),
                           fontSize: edit.size * scale,
                           color: edit.color,
                           fontWeight: edit.bold ? 700 : 400,
-                          fontFamily:
-                            edit.font === 'serif'
-                              ? 'Georgia, serif'
-                              : edit.font === 'mono'
-                                ? 'ui-monospace, monospace'
-                                : 'Helvetica, Arial, sans-serif',
+                          fontFamily: FONT_CSS[edit.font],
                         }}
                       >
                         {edit.text}
@@ -430,12 +702,40 @@ export function PageEditor({
                   </button>
                 );
               })}
+              {(drawings.length > 0 || stroke) && (
+                <svg
+                  aria-hidden="true"
+                  viewBox={`0 0 ${image?.widthPt ?? 595} ${image?.heightPt ?? 842}`}
+                  preserveAspectRatio="none"
+                  className="pointer-events-none absolute inset-0 size-full"
+                >
+                  {[
+                    ...drawings,
+                    ...(stroke ? [{ points: stroke, color: penColor, width: penWidth }] : []),
+                  ].map((line, i) => (
+                    <polyline
+                      key={i}
+                      points={line.points
+                        .map(
+                          ([x, y]) =>
+                            `${x * (image?.widthPt ?? 595)},${y * (image?.heightPt ?? 842)}`
+                        )
+                        .join(' ')}
+                      fill="none"
+                      stroke={line.color}
+                      strokeWidth={line.width}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  ))}
+                </svg>
+              )}
               {draft && (
                 <div
                   aria-hidden="true"
                   className={cn(
                     'absolute border-2 border-dashed',
-                    mode === 'redact' ? 'border-black bg-black/60' : 'border-brand bg-brand/10'
+                    mode === 'redact' ? 'border-black bg-black/60' : 'border-action bg-action/10'
                   )}
                   style={{
                     left: `${draft.x * 100}%`,
@@ -475,44 +775,60 @@ export function PageEditor({
         </div>
 
         <div className="space-y-3">
-          <Button
-            variant="secondary"
-            size="sm"
-            className="w-full"
-            icon={
-              mode === 'edit' && tool === 'text' ? (
-                <Type aria-hidden="true" />
-              ) : (
-                <Square aria-hidden="true" />
-              )
-            }
-            onClick={() =>
-              mode === 'edit' && tool === 'text'
-                ? addText(0.3, 0.45)
-                : addBox({ x: 0.25, y: 0.4, w: 0.5, h: mode === 'crop' ? 0.4 : 0.08 })
-            }
-            disabled={mode === 'crop' && page !== 1}
-          >
-            {mode === 'crop'
-              ? area
-                ? 'Reset crop area'
-                : 'Add crop area'
-              : mode === 'edit' && tool === 'text'
-                ? 'Add text'
-                : 'Add box'}
-          </Button>
+          <input
+            ref={picker}
+            type="file"
+            accept="image/png,image/jpeg"
+            className="hidden"
+            aria-label="Choose a picture"
+            onChange={(event) => void onPicture(event)}
+          />
+          {!(mode === 'edit' && (tool === 'change' || tool === 'pen')) && (
+            <Button
+              variant="secondary"
+              size="sm"
+              className="w-full"
+              icon={
+                mode === 'edit' && tool === 'image' ? (
+                  <ImagePlus aria-hidden="true" />
+                ) : mode === 'edit' && tool === 'text' ? (
+                  <Type aria-hidden="true" />
+                ) : (
+                  <Square aria-hidden="true" />
+                )
+              }
+              onClick={() =>
+                mode === 'edit' && tool === 'image'
+                  ? picker.current?.click()
+                  : mode === 'edit' && tool === 'text'
+                    ? addText(0.3, 0.45)
+                    : addBox({ x: 0.25, y: 0.4, w: 0.5, h: mode === 'crop' ? 0.4 : 0.08 })
+              }
+              disabled={mode === 'crop' && page !== 1}
+            >
+              {mode === 'crop'
+                ? area
+                  ? 'Reset crop area'
+                  : 'Add crop area'
+                : mode === 'edit' && tool === 'image'
+                  ? 'Choose image'
+                  : mode === 'edit' && tool === 'text'
+                    ? 'Add text'
+                    : 'Add box'}
+            </Button>
+          )}
           {mode === 'edit' &&
             edits.map((edit, index) =>
-              edit.type === 'text' ? (
+              edit.type === 'text' || edit.type === 'replace' ? (
                 <div
                   key={index}
                   className={cn(
                     'rounded-lg p-3 ring-1 ring-line',
-                    selected === index && 'ring-brand'
+                    selected === index && 'ring-action'
                   )}
                 >
                   <label htmlFor={`edit-text-${index}`} className="type-caption text-ink-subtle">
-                    Text on page {edit.page}
+                    {edit.type === 'replace' ? 'Changed text' : 'Text'} on page {edit.page}
                   </label>
                   <textarea
                     id={`edit-text-${index}`}
@@ -536,9 +852,12 @@ export function PageEditor({
                         }
                         className="rounded-sm bg-surface px-1 py-0.5 text-xs text-ink ring-1 ring-line dark:bg-sunken"
                       >
-                        {[8, 10, 12, 14, 18, 24, 32, 48].map((size) => (
+                        {(SIZES.includes(edit.size)
+                          ? SIZES
+                          : [...SIZES, edit.size].sort((a, b) => a - b)
+                        ).map((size) => (
                           <option key={size} value={size}>
-                            {size}
+                            {Math.round(size * 10) / 10}
                           </option>
                         ))}
                       </select>
@@ -583,7 +902,7 @@ export function PageEditor({
                       onClick={() => remove(index)}
                       aria-label={`Remove text on page ${edit.page}`}
                     >
-                      Remove
+                      {edit.type === 'replace' ? 'Undo' : 'Remove'}
                     </Button>
                   </div>
                 </div>
@@ -593,14 +912,21 @@ export function PageEditor({
                   className="flex items-center justify-between rounded-lg px-3 py-2 text-sm ring-1 ring-line"
                 >
                   <span className="text-ink">
-                    {BOX_STYLES[styleOf(edit)].label} · page {edit.page}
+                    {edit.type === 'rect'
+                      ? BOX_STYLES[styleOf(edit)].label
+                      : edit.type === 'image'
+                        ? 'Picture'
+                        : 'Drawing'}{' '}
+                    · page {edit.page}
                   </span>
                   <Button
                     variant="ghost"
                     size="sm"
                     icon={<Trash2 aria-hidden="true" />}
                     onClick={() => remove(index)}
-                    aria-label={`Remove box on page ${edit.page}`}
+                    aria-label={`Remove ${
+                      { rect: 'box', image: 'picture', draw: 'drawing' }[edit.type]
+                    } on page ${edit.page}`}
                   >
                     Remove
                   </Button>

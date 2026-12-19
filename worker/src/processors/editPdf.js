@@ -6,6 +6,11 @@
  * (fractions of the shown page, so zoom does not matter):
  *   { type: 'text', page, x, y, text, size, color, font, bold }   — new text
  *   { type: 'rect', page, x, y, w, h, fill, stroke, opacity }      — box, white-out, highlight
+ *   { type: 'replace', page, x, y, w, h, baseline, text, size, color, background, font, bold }
+ *                                                                  — existing text, rewritten
+ *   { type: 'image', page, x, y, w, h, image }                     — a picture (data URL)
+ *   { type: 'draw', page, points, color, width }                   — a pen line
+ * "replace" covers the old text with the page's colour and writes the new text over it.
  * They are drawn on top of the existing content; nothing under them is removed. (Removing
  * content for good is Redact PDF.)
  *
@@ -15,11 +20,28 @@
 
 const fs = require('fs/promises');
 const path = require('path');
-const { PDFDocument, StandardFonts, rgb } = require('pdf-lib');
+const sharp = require('sharp');
+const {
+  PDFDocument,
+  StandardFonts,
+  LineCapStyle,
+  LineJoinStyle,
+  degrees,
+  rgb,
+  lineTo,
+  moveTo,
+  popGraphicsState,
+  pushGraphicsState,
+  setLineCap,
+  setLineJoin,
+  setLineWidth,
+  setStrokingColor,
+  stroke,
+} = require('pdf-lib');
 const { ProcessingError } = require('../errors');
 const { withExtension } = require('../naming');
 const { corruptError, encryptedError } = require('../engines/pdfjs');
-const { geometry, rectToUser, fractionToShown, textOrigin } = require('../pageGeometry');
+const { geometry, rectToUser, fractionToShown, textOrigin, toUser } = require('../pageGeometry');
 
 const FONTS = Object.freeze({
   sans: [StandardFonts.Helvetica, StandardFonts.HelveticaBold],
@@ -58,6 +80,37 @@ function splitWritable(font, text) {
   return { kept, dropped };
 }
 
+const DATA_URL = /^data:image\/(png|jpeg);base64,([A-Za-z0-9+/=]+)$/;
+
+/** The picture's pixels only, encoded again: nothing else in it is trusted. */
+async function embedPicture(pdf, dataUrl) {
+  const match = DATA_URL.exec(dataUrl ?? '');
+  try {
+    if (!match) throw new Error('not a picture');
+    const picture = sharp(Buffer.from(match[2], 'base64'), { limitInputPixels: 20_000_000 });
+    return match[1] === 'png'
+      ? await pdf.embedPng(await picture.png().toBuffer())
+      : await pdf.embedJpg(await picture.jpeg({ quality: 90 }).toBuffer());
+  } catch {
+    throw new ProcessingError('IMAGE_UNREADABLE', 'A picture could not be read. Use JPG or PNG.');
+  }
+}
+
+function drawStroke(page, g, edit) {
+  const points = edit.points.map(([x, y]) => toUser(g, x * g.width, y * g.height));
+  page.pushOperators(
+    pushGraphicsState(),
+    setStrokingColor(colour(edit.color, rgb(0, 0, 0))),
+    setLineWidth(edit.width),
+    setLineCap(LineCapStyle.Round),
+    setLineJoin(LineJoinStyle.Round),
+    moveTo(points[0].x, points[0].y),
+    ...points.slice(1).map((p) => lineTo(p.x, p.y)),
+    stroke(),
+    popGraphicsState()
+  );
+}
+
 async function editPdf({ inputs, options = {}, workDir, onProgress }) {
   const input = inputs[0];
   const pdf = await loadPdf(input);
@@ -71,6 +124,24 @@ async function editPdf({ inputs, options = {}, workDir, onProgress }) {
   };
 
   let droppedCharacters = 0;
+  /** Writes lines of text; `baseline` is the first line's, in points from the top as shown. */
+  const write = async (page, g, edit, baseline) => {
+    const font = await fontFor(edit.font, edit.bold);
+    const { kept, dropped } = splitWritable(font, edit.text);
+    droppedCharacters += dropped;
+    kept.split('\n').forEach((line, index) => {
+      if (!line) return;
+      const origin = textOrigin(g, edit.x * g.width, baseline + index * edit.size * 1.2);
+      page.drawText(line, {
+        x: origin.x,
+        y: origin.y,
+        size: edit.size,
+        font,
+        color: colour(edit.color, rgb(0, 0, 0)),
+        rotate: origin.rotate,
+      });
+    });
+  };
   for (const edit of edits) {
     const page = pages[edit.page - 1];
     if (!page) {
@@ -92,27 +163,25 @@ async function editPdf({ inputs, options = {}, workDir, onProgress }) {
         borderOpacity: edit.opacity ?? 1,
       });
     } else if (edit.type === 'text') {
-      const font = await fontFor(edit.font, edit.bold);
-      const { kept, dropped } = splitWritable(font, edit.text);
-      droppedCharacters += dropped;
-      const size = edit.size;
-      const lineHeight = size * 1.2;
-      kept.split('\n').forEach((line, index) => {
-        if (!line) return;
-        const origin = textOrigin(
-          g,
-          edit.x * g.width,
-          edit.y * g.height + size * 0.8 + index * lineHeight
-        );
-        page.drawText(line, {
-          x: origin.x,
-          y: origin.y,
-          size,
-          font,
-          color: colour(edit.color, rgb(0, 0, 0)),
-          rotate: origin.rotate,
-        });
+      await write(page, g, edit, edit.y * g.height + edit.size * 0.8);
+    } else if (edit.type === 'replace') {
+      page.drawRectangle({
+        ...rectToUser(g, fractionToShown(g, edit)),
+        color: colour(edit.background, rgb(1, 1, 1)),
       });
+      await write(page, g, edit, edit.baseline * g.height);
+    } else if (edit.type === 'image') {
+      const picture = await embedPicture(pdf, edit.image);
+      const box = fractionToShown(g, edit);
+      const origin = toUser(g, box.x, box.y + box.h);
+      page.drawImage(picture, {
+        ...origin,
+        width: box.w,
+        height: box.h,
+        rotate: degrees(g.rotation),
+      });
+    } else if (edit.type === 'draw') {
+      drawStroke(page, g, edit);
     }
   }
   await onProgress?.(80);
@@ -120,6 +189,11 @@ async function editPdf({ inputs, options = {}, workDir, onProgress }) {
   const filePath = path.join(workDir, 'edited.pdf');
   await fs.writeFile(filePath, await pdf.save());
   const notes = [`${edits.length} change${edits.length === 1 ? '' : 's'} added.`];
+  if (edits.some((edit) => edit.type === 'replace')) {
+    notes.push(
+      'Changed text covers the old text, which stays in the file underneath. To remove private words for good, use Redact PDF.'
+    );
+  }
   if (droppedCharacters > 0) {
     notes.push(
       `${droppedCharacters} character${droppedCharacters === 1 ? '' : 's'} could not be written with the built-in fonts and ${droppedCharacters === 1 ? 'was' : 'were'} left out.`

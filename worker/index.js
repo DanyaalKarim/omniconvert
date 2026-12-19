@@ -53,6 +53,7 @@ const db = createPool(config.databaseUrl);
 const storage = createStorage(config.storage);
 const processors = createProcessors({
   gotenbergUrl: config.gotenbergUrl,
+  officeEngineKey: config.officeEngineKey,
   production: config.nodeEnv === 'production',
   ai: config.ai,
   translate: config.translate,

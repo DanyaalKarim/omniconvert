@@ -52,9 +52,11 @@ if (command === 'worker') {
   if (missing.length) throw new Error(`server/.env is missing ${missing.join(', ')}`);
   const web = process.argv[3] || 'https://omniconvert-web.onrender.com';
   const api = process.argv[4] || 'https://omniconvert-api.onrender.com';
+  const office = process.argv[5] || 'https://omniconvert-office.onrender.com';
   const rows = [
     ['omniconvert-api', 'CLIENT_URL', web],
     ['omniconvert-api', 'API_PUBLIC_URL', web],
+    ['omniconvert-api', 'GOTENBERG_URL', office],
     ...SHARED.map((key) => ['omniconvert-api', key, local[key]]),
     ['omniconvert-web', 'NEXT_PUBLIC_SITE_URL', web],
     ['omniconvert-web', 'API_PROXY_TARGET', `${api}/api/v1`],
@@ -64,6 +66,8 @@ if (command === 'worker') {
   for (const [service, key, value] of rows)
     console.log(`${service.padEnd(16)} ${key.padEnd(26)} ${value}`);
 } else {
-  console.log('Usage: node deploy/production-env.mjs worker | render [webUrl] [apiUrl]');
+  console.log(
+    'Usage: node deploy/production-env.mjs worker | render [webUrl] [apiUrl] [officeUrl]'
+  );
   process.exit(1);
 }

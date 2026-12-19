@@ -40,14 +40,17 @@ async function inspect(type, filePath, sizeBytes, fileName, tool) {
   if (['jpg', 'png', 'webp'].includes(type)) return { pageCount: 1 };
   if (type !== 'pdf' || sizeBytes > PAGE_COUNT_MAX_BYTES) return { pageCount: null };
 
+  let pdf = null;
   try {
-    const pdf = await PDFDocument.load(await fsp.readFile(filePath), {
+    pdf = await PDFDocument.load(await fsp.readFile(filePath), {
       ignoreEncryption: true,
       updateMetadata: false,
       throwOnInvalidObject: false,
     });
     return { pageCount: pdf.getPageCount(), encrypted: pdf.isEncrypted };
   } catch {
+    // Most locked PDFs also lock their page list: not damage, just unknown until unlocked.
+    if (pdf?.isEncrypted) return { pageCount: null, encrypted: true };
     // Repair PDF exists for exactly these files: accept them and let qpdf try.
     if (tool === 'repair-pdf') return { pageCount: null };
     throw rejectFile(400, 'FILE_DAMAGED', 'This PDF appears to be damaged.', fileName);
@@ -123,4 +126,4 @@ async function deleteOwnedFile({ db, storage, owner, fileId }) {
   return true;
 }
 
-module.exports = { ownerOf, storeUpload, deleteOwnedFile, toPublicFile };
+module.exports = { ownerOf, inspect, storeUpload, deleteOwnedFile, toPublicFile };

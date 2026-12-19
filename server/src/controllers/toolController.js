@@ -4,7 +4,7 @@
  * what it accepts and the limits that apply to the caller.
  */
 
-const { CATALOGUE, CATEGORIES, planAllows } = require('../config/catalogue');
+const { CATALOGUE, CATEGORIES, planAllows, requiredPlan } = require('../config/catalogue');
 const { TASK_TOOLS, UPLOAD_TOOLS, FILE_TYPES, isToolOffline } = require('../config/tools');
 const { limitsFor } = require('../config/plans');
 const { HttpError } = require('../utils/httpError');
@@ -38,6 +38,7 @@ function describeTool(entry, tier) {
   const available = Boolean(task);
   const offline = available && isToolOffline(entry.slug);
   const limits = limitsFor(tier);
+  const minPlan = requiredPlan(entry);
   return {
     id: entry.id,
     slug: entry.slug,
@@ -46,9 +47,9 @@ function describeTool(entry, tier) {
     category: entry.category,
     release: entry.release,
     priority: entry.priority,
-    minPlan: entry.minPlan,
+    minPlan,
     status: offline ? 'unavailable' : available ? 'available' : 'coming_soon',
-    canUse: available && !offline && planAllows(entry.minPlan, tier),
+    canUse: available && !offline && planAllows(minPlan, tier),
     accepts: available
       ? UPLOAD_TOOLS[entry.slug].accepts.map((key) => ({
           type: key,

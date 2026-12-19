@@ -17,7 +17,7 @@ const { LANGUAGES } = require('./languages');
 
 const DEFAULT_MODELS = Object.freeze({
   openai: 'gpt-4o-mini',
-  gemini: 'gemini-2.5-flash',
+  gemini: 'gemini-3.5-flash-lite',
   anthropic: 'claude-haiku-5-5',
 });
 const SERVICE_NAMES = Object.freeze({
