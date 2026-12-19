@@ -28,21 +28,41 @@ const { createAiSummarizer } = require('./aiSummarizer');
 const { createTranslatePdf } = require('./translatePdf');
 
 /**
- * @param {{ gotenbergUrl?: string|null, fetchImpl?: typeof fetch, production?: boolean,
+ * The light Office engine (docker/office-light) has a public address, so it needs a key, and it
+ * sleeps on free hosting, so it gets about a minute to wake up. The key goes to that engine only,
+ * never to the AI or translation services.
+ */
+const WAKE_UP_DELAYS_MS = [3000, 10_000, 20_000, 30_000];
+function officeSettings({ gotenbergUrl, officeEngineKey, fetchImpl = fetch, retryDelaysMs }) {
+  if (!officeEngineKey) return { gotenbergUrl, fetchImpl, retryDelaysMs };
+  return {
+    gotenbergUrl,
+    retryDelaysMs: retryDelaysMs ?? WAKE_UP_DELAYS_MS,
+    fetchImpl: (url, init) =>
+      fetchImpl(url, {
+        ...init,
+        headers: { ...init?.headers, Authorization: `Bearer ${officeEngineKey}` },
+      }),
+  };
+}
+
+/**
+ * @param {{ gotenbergUrl?: string|null, officeEngineKey?: string|null, fetchImpl?: typeof fetch, production?: boolean,
  *   ai?: { provider?: string|null, apiKey?: string|null, model?: string|null },
  *   translate?: { provider?: string|null, apiKey?: string|null },
  *   signing?: { p12Base64?: string|null, p12Password?: string|null } }} [settings]
  */
 function createProcessors(settings = {}) {
-  const gotenberg = createGotenbergTools(settings);
+  const office = officeSettings(settings);
+  const gotenberg = createGotenbergTools(office);
   let table;
   table = Object.freeze({
     // MVP and v1
     'merge-pdf': mergePdf,
     'image-to-pdf': imageToPdf,
-    'word-to-pdf': createOfficeToPdf('word', settings),
-    'excel-to-pdf': createOfficeToPdf('excel', settings),
-    'powerpoint-to-pdf': createOfficeToPdf('powerpoint', settings),
+    'word-to-pdf': createOfficeToPdf('word', office),
+    'excel-to-pdf': createOfficeToPdf('excel', office),
+    'powerpoint-to-pdf': createOfficeToPdf('powerpoint', office),
     'split-pdf': splitPdf,
     'rotate-pdf': rotatePdf,
     'protect-pdf': protectPdf,
@@ -77,8 +97,8 @@ function createProcessors(settings = {}) {
     }),
     'translate-pdf': createTranslatePdf({
       ...settings.translate,
-      gotenbergUrl: settings.gotenbergUrl,
       fetchImpl: settings.fetchImpl,
+      office,
     }),
   });
   return table;

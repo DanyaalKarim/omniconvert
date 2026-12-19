@@ -80,6 +80,8 @@ export function ToolWorkspace({ tool, related }: { tool: Tool; related: Tool[] }
   const { push } = useToast();
 
   const [limits, setLimits] = useState<ToolLimits>(tool.limits as ToolLimits);
+  /** The plan this visitor still needs for the tool, said before they do any work. */
+  const [planNeeded, setPlanNeeded] = useState<'free' | 'premium' | null>(null);
   const [items, setItems] = useState<WorkspaceFile[]>([]);
   const [rejections, setRejections] = useState<Rejection[]>([]);
   const [values, setValues] = useState<Record<string, string>>(() => initialValues(tool));
@@ -120,7 +122,11 @@ export function ToolWorkspace({ tool, related }: { tool: Tool; related: Tool[] }
     api
       .tool(tool.slug)
       .then(({ tool: personal }) => {
-        if (!cancelled && personal.limits) setLimits(personal.limits);
+        if (cancelled) return;
+        if (personal.limits) setLimits(personal.limits);
+        setPlanNeeded(
+          personal.canUse || personal.minPlan === 'guest' ? null : (personal.minPlan ?? null)
+        );
       })
       .catch(() => {});
     return () => {
@@ -609,6 +615,24 @@ export function ToolWorkspace({ tool, related }: { tool: Tool; related: Tool[] }
   );
 
   const firstReady = items[0]?.status === 'ready' ? items[0] : null;
+  const planNotice = planNeeded && (
+    <p
+      role="status"
+      className="mx-auto mb-6 max-w-[640px] rounded-lg bg-warning-bg px-4 py-3 text-center text-sm text-warning-fg"
+    >
+      {planNeeded === 'premium' ? (
+        <>
+          This tool is part of Premium. <Link href="/pricing">See plans</Link>
+        </>
+      ) : (
+        <>
+          You need a free account to use this tool. <Link href="/login">Log in</Link> or{' '}
+          <Link href="/register">sign up</Link> first, so your work is not lost.
+        </>
+      )}
+    </p>
+  );
+
   const editor = editorOption && (
     <div className="mt-8">
       {editorOption.editor === 'workflow' ? (
@@ -661,6 +685,7 @@ export function ToolWorkspace({ tool, related }: { tool: Tool; related: Tool[] }
       <>
         {picker.element}
         {dropOverlay}
+        {planNotice}
         <UploadZone
           select={copy.select}
           drop={copy.drop}
@@ -681,6 +706,7 @@ export function ToolWorkspace({ tool, related }: { tool: Tool; related: Tool[] }
     <>
       {picker.element}
       {dropOverlay}
+      {planNotice}
       <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
         <section aria-labelledby="workspace-heading">
           <div className="flex flex-wrap items-end justify-between gap-3">

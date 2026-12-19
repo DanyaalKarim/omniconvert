@@ -89,8 +89,8 @@ async function openTool(slug: string, names = ['doc.pdf']) {
 describe('editor settings (lib/options)', () => {
   it('asks for the editor before starting, and leaves editor values out of plain options', () => {
     const edit = premiumTool('edit-pdf');
-    expect(structuredProblem(edit, {}, {})).toBe('Add text or a box on a page first');
-    expect(structuredProblem(edit, {}, { edits: [] })).toBe('Add text or a box on a page first');
+    expect(structuredProblem(edit, {}, {})).toBe('Make a change on a page first');
+    expect(structuredProblem(edit, {}, { edits: [] })).toBe('Make a change on a page first');
     expect(structuredProblem(edit, {}, { edits: [{ type: 'text' }] })).toBeNull();
     expect(optionsToSend(edit, {})).toEqual({});
   });

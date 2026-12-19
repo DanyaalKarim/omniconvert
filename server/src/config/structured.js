@@ -47,10 +47,59 @@ const rectEdit = z
   .strict()
   .refine((r) => r.fill !== null || r.stroke !== null, 'A box needs a fill or an outline.');
 
+/** Existing text covered with the page's colour and written again (empty text: only covered). */
+const replaceEdit = z
+  .object({
+    type: z.literal('replace'),
+    page,
+    x: fraction,
+    y: fraction,
+    w: z.number().gt(0).max(1),
+    h: z.number().gt(0).max(1),
+    /** Where the line of text sits, as a fraction of the page height. */
+    baseline: fraction,
+    text: z.string().max(2000),
+    size: z.number().min(2).max(200),
+    color: hex.default('#000000'),
+    background: hex.default('#ffffff'),
+    font: z.enum(['sans', 'serif', 'mono']).default('sans'),
+    bold: z.boolean().default(false),
+  })
+  .strict();
+
+const imageEdit = z
+  .object({
+    type: z.literal('image'),
+    page,
+    x: fraction,
+    y: fraction,
+    w: z.number().gt(0).max(1),
+    h: z.number().gt(0).max(1),
+    image: z
+      .string()
+      .max(200_000, 'The picture is too large.')
+      .regex(/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/, 'Use a JPG or PNG picture.'),
+  })
+  .strict();
+
+/** A pen line through points on the page; `width` is in points. */
+const drawEdit = z
+  .object({
+    type: z.literal('draw'),
+    page,
+    points: z
+      .array(z.tuple([fraction, fraction]))
+      .min(2)
+      .max(2000),
+    color: hex.default('#000000'),
+    width: z.number().min(0.5).max(20).default(2),
+  })
+  .strict();
+
 const SCHEMAS = Object.freeze({
-  // T23 Edit PDF
+  // T23 Edit PDF (sealed: it can carry pictures and the document's own words)
   edits: z
-    .array(z.union([textEdit, rectEdit]))
+    .array(z.discriminatedUnion('type', [textEdit, rectEdit, replaceEdit, imageEdit, drawEdit]))
     .min(1, 'Add at least one change.')
     .max(500),
   // T26 PDF Forms: field name → text, ticked or not, or chosen options
@@ -109,5 +158,7 @@ const SCHEMAS = Object.freeze({
 
 /** Largest structured value accepted, as JSON (a few hundred edits fit easily). */
 const MAX_STRUCTURED_BYTES = 200_000;
+/** Edit PDF may carry several pictures (the API accepts 1 MB of JSON in all). */
+const MAX_EDITS_BYTES = 600_000;
 
-module.exports = { SCHEMAS, MAX_STRUCTURED_BYTES };
+module.exports = { SCHEMAS, MAX_STRUCTURED_BYTES, MAX_EDITS_BYTES };

@@ -8,7 +8,7 @@ import { normalizeOptions } from '../src/services/taskService.js';
 import { detectFromBytes } from '../src/utils/fileType.js';
 import { TASK_TOOLS, UPLOAD_TOOLS } from '../src/config/tools.js';
 import { PLAN_LIMITS } from '../src/config/plans.js';
-import { MAX_STRUCTURED_BYTES } from '../src/config/structured.js';
+import { MAX_STRUCTURED_BYTES, MAX_EDITS_BYTES } from '../src/config/structured.js';
 
 const ok = (tool, options, files = 1) => normalizeOptions(tool, options, files).options;
 function problems(tool, options, files = 1) {
@@ -43,14 +43,53 @@ describe('new tools are wired end to end', () => {
 
 describe('structured options', () => {
   it('fills defaults in placed text and boxes', () => {
-    const { edits } = ok('edit-pdf', {
-      edits: [
-        { type: 'text', page: 1, x: 0.1, y: 0.2, text: 'Hi', size: 12 },
-        { type: 'rect', page: 2, x: 0, y: 0, w: 0.5, h: 0.1, fill: '#FFFFFF' },
-      ],
-    });
+    // Sealed: edits can carry pictures, so they travel like passwords and are never stored.
+    const { options, secrets } = normalizeOptions(
+      'edit-pdf',
+      {
+        edits: [
+          { type: 'text', page: 1, x: 0.1, y: 0.2, text: 'Hi', size: 12 },
+          { type: 'rect', page: 2, x: 0, y: 0, w: 0.5, h: 0.1, fill: '#FFFFFF' },
+        ],
+      },
+      1
+    );
+    expect(options).not.toHaveProperty('edits');
+    const { edits } = secrets;
     expect(edits[0]).toMatchObject({ color: '#000000', font: 'sans', bold: false });
     expect(edits[1]).toMatchObject({ stroke: null, opacity: 1 });
+  });
+
+  it('accepts changed text, pictures and pen lines in Edit PDF, within limits', () => {
+    const at = { page: 1, x: 0.1, y: 0.1, w: 0.2, h: 0.1 };
+    const image = `data:image/png;base64,${'A'.repeat(190_000)}`;
+    const replace = { ...at, type: 'replace', baseline: 0.15, text: '', size: 11.04 };
+    const draw = {
+      type: 'draw',
+      page: 1,
+      points: [
+        [0, 0],
+        [1, 1],
+      ],
+    };
+    const { secrets } = normalizeOptions(
+      'edit-pdf',
+      { edits: [replace, draw, { ...at, type: 'image', image }, { ...at, type: 'image', image }] },
+      1
+    );
+    expect(secrets.edits[0]).toMatchObject({ background: '#ffffff', color: '#000000' });
+    expect(secrets.edits[1].width).toBe(2);
+
+    const svg = 'data:image/svg+xml;base64,AAAA';
+    expect(
+      problems('edit-pdf', { edits: [{ ...at, type: 'image', image: svg }] })[0].message
+    ).toMatch(/JPG or PNG/);
+    const many = Array.from({ length: Math.ceil(MAX_EDITS_BYTES / 190_000) }, () => ({
+      ...at,
+      type: 'image',
+      image,
+    }));
+    expect(problems('edit-pdf', { edits: many })[0].message).toMatch(/too large/);
   });
 
   it('refuses boxes that leave the page, unknown fields and empty edit lists', () => {

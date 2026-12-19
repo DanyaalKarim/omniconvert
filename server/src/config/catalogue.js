@@ -304,9 +304,17 @@ const CATALOGUE = Object.freeze(
 
 const PLAN_RANK = Object.freeze({ guest: 0, free: 1, premium: 2 });
 
+/**
+ * The plan a tool needs on this server. ALL_TOOLS_OPEN=true opens every tool to everyone, without
+ * an account (the Pricing page's promise); size and daily limits still follow the caller's plan.
+ */
+function requiredPlan(entry, env = process.env) {
+  return env.ALL_TOOLS_OPEN === 'true' && entry.minPlan !== null ? 'guest' : entry.minPlan;
+}
+
 /** True when a caller on `tier` may use a tool whose minimum plan is `minPlan`. */
 function planAllows(minPlan, tier) {
   return minPlan !== null && PLAN_RANK[tier] >= PLAN_RANK[minPlan];
 }
 
-module.exports = { CATALOGUE, CATEGORIES, PLAN_RANK, planAllows };
+module.exports = { CATALOGUE, CATEGORIES, PLAN_RANK, planAllows, requiredPlan };

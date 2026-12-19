@@ -9,7 +9,6 @@ const { HttpError } = require('../utils/httpError');
 const { withTransaction } = require('../utils/transaction');
 const { limitsFor } = require('../config/plans');
 const { TASK_TOOLS, UPLOAD_TOOLS, FILE_TYPES } = require('../config/tools');
-const { MAX_STRUCTURED_BYTES } = require('../config/structured');
 const { adoptTwinSessionFiles } = require('./guestService');
 
 const TASK_RETENTION = "interval '2 hours'";
@@ -117,7 +116,7 @@ function normalizeOptions(tool, options = {}, fileCount = 0, { prefix = 'options
         if (spec.required) problem(key, `${spec.label} is required.`);
         continue;
       }
-      if (JSON.stringify(given).length > MAX_STRUCTURED_BYTES) {
+      if (JSON.stringify(given).length > spec.maxBytes) {
         problem(key, `${spec.label} is too large.`);
         continue;
       }

@@ -107,7 +107,7 @@ export function WorkflowBuilder({
             <li key={index} className="rounded-lg p-4 ring-1 ring-line">
               <div className="flex flex-wrap items-end gap-3">
                 <span
-                  className="grid size-8 shrink-0 place-items-center rounded-full bg-brand/10 text-sm font-semibold text-brand tabular"
+                  className="grid size-8 shrink-0 place-items-center rounded-full bg-action/10 text-sm font-semibold text-brand tabular"
                   aria-hidden="true"
                 >
                   {index + 1}

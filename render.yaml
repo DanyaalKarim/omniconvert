@@ -5,11 +5,12 @@
 #   omniconvert-web   website (Next.js). Forwards /api/v1/* to the API, so the browser sees one
 #                     address and sign-in / guest cookies work on *.onrender.com.
 #   omniconvert-api   Express API.
+#   omniconvert-office  LibreOffice and Chromium in 512 MB (docker/office-light) for Word, Excel,
+#                     PowerPoint and HTML -> PDF and PDF/A. Public address, so it needs a key.
 #
 # Render's free plan has no background workers, so the worker runs inside the API process
-# (EMBEDDED_WORKER). LibreOffice (Gotenberg) needs about 2 GB, more than a free service has, so the
-# five Office tools are shown as temporarily unavailable (OFFICE_TOOLS_DISABLED). To turn them on,
-# run the worker and Gotenberg on a bigger machine (deploy/oracle, DEPLOYMENT.md §A.8).
+# (EMBEDDED_WORKER). Set OFFICE_TOOLS_DISABLED to true on the API and the website to show the five
+# Office tools as temporarily unavailable when omniconvert-office is not running.
 #
 # Free services sleep after 15 minutes without visitors; the first visit after that takes
 # about a minute while they wake. Region: Singapore, next to the Neon database.
@@ -36,7 +37,18 @@ services:
       - key: EMBEDDED_WORKER
         value: 'true'
       - key: OFFICE_TOOLS_DISABLED
+        value: 'false'
+      # Every tool for everyone, without an account (plans still set size and daily limits).
+      - key: ALL_TOOLS_OPEN
         value: 'true'
+      # The address of omniconvert-office, e.g. https://omniconvert-office.onrender.com
+      - key: GOTENBERG_URL
+        sync: false
+      - key: OFFICE_ENGINE_KEY
+        fromService:
+          type: web
+          name: omniconvert-office
+          envVarKey: OFFICE_ENGINE_KEY
       # 512 MB: one job of each kind at a time.
       - key: WORKER_LIGHT_CONCURRENCY
         value: '1'
@@ -108,6 +120,22 @@ services:
         sync: false
 
   - type: web
+    name: omniconvert-office
+    runtime: docker
+    region: singapore
+    plan: free
+    dockerfilePath: ./docker/office-light/Dockerfile
+    dockerContext: ./docker/office-light
+    healthCheckPath: /health
+    # Built again only when the engine itself changes (its image takes a few minutes).
+    buildFilter:
+      paths:
+        - docker/office-light/**
+    envVars:
+      - key: OFFICE_ENGINE_KEY
+        generateValue: true
+
+  - type: web
     name: omniconvert-web
     runtime: node
     region: singapore
@@ -130,6 +158,8 @@ services:
         value: '1'
       # Same as the API, for the catalogue built into the pages.
       - key: OFFICE_TOOLS_DISABLED
+        value: 'false'
+      - key: ALL_TOOLS_OPEN
         value: 'true'
       # The browser calls the website's own /api/v1, which forwards to the API.
       - key: NEXT_PUBLIC_API_URL

@@ -4,7 +4,7 @@ Document: OC-DEP-001 · Implements OC-SRS-001 v1.1 §2.4, §5, Appendix D
 
 There are two ways to put OmniConvert online:
 
-- **§A — Free (current):** everything on Render's free plan, no card and no custom domain. 27 of 32 tools; the 5 Office tools wait for a machine with more memory (§A.5).
+- **§A — Free (current):** everything on Render's free plan, no card and no custom domain.
 - **§1–§5 — Paid, with your own domain:** Render paid plans and Vercel (`deploy/render-paid.yaml`).
 
 ---
@@ -15,7 +15,7 @@ There are two ways to put OmniConvert online:
 | ------------------------ | ----------------------------------------- | ----------------------------------------------------------- |
 | Website (`client/`)      | Render free web service `omniconvert-web` | Also forwards `/api/v1/*` to the API (same address)          |
 | API + worker             | Render free web service `omniconvert-api` | Worker runs inside the API process (`EMBEDDED_WORKER=true`) |
-| Office engine (Gotenberg)| Not running                               | 5 tools shown as temporarily unavailable                    |
+| Office engine            | Render free web service `omniconvert-office` | `docker/office-light`, 512 MB (§A.5)                     |
 | Database / queue / files | Neon · Upstash Redis · Backblaze B2       | Already set up (free plans, no card)                        |
 
 ```
@@ -25,13 +25,15 @@ There are two ways to put OmniConvert online:
                                                                 Neon   Upstash   Backblaze B2
 ```
 
-**What works:** 27 of the 32 tools. **Temporarily unavailable:** Word → PDF, Excel → PDF,
-PowerPoint → PDF, HTML → PDF and PDF → PDF/A. They need LibreOffice/Chromium (Gotenberg), which
-needs about 2 GB of memory; Render's free services have 512 MB, and every free host with more
-memory (Oracle Cloud, Koyeb, Fly.io, Google Cloud Run) asks for a card. `OFFICE_TOOLS_DISABLED=true`
-marks them as unavailable in the catalogue and the API refuses them with
-`TOOL_TEMPORARILY_UNAVAILABLE`, instead of letting tasks fail. Translate PDF still gives Word files;
-its PDF output needs Gotenberg too.
+**What works:** all 32 tools once `omniconvert-office` runs (§A.5); AI Summarizer and Translate PDF also
+need a key (§2.6). `docker/office-light` runs LibreOffice and headless Chromium one job at a time, so
+it fits a free service's 512 MB, where Gotenberg does not. Without it, set
+`OFFICE_TOOLS_DISABLED=true` on the API and the website: the five tools (Word, Excel, PowerPoint and
+HTML → PDF, PDF → PDF/A) are then shown as temporarily unavailable.
+
+**Open to everyone:** `ALL_TOOLS_OPEN=true` on both services lets visitors use every tool without an
+account. Without it, Edit PDF, PDF Forms, Sign PDF and HTML → PDF need a free account, and seven tools
+need Premium, which nobody can buy until Paddle is set up.
 
 **Why the website forwards the API.** `onrender.com` is on the Public Suffix List, so browsers treat
 `omniconvert-web.onrender.com` and `omniconvert-api.onrender.com` as unrelated sites and refuse the
@@ -45,7 +47,7 @@ only with the shared `WEB_PROXY_KEY`.
 - Free services sleep after 15 minutes without visitors; the first visit after that takes about a
   minute while both wake up. While the API sleeps, its worker sleeps too: queued work and the 2-hour
   clean-up resume when it wakes. The Backblaze lifecycle rule (1 day) is the safety net.
-- 750 free instance hours a month are shared by both services; sleeping keeps them within it.
+- 750 free instance hours a month are shared by all three services; sleeping keeps them within it.
 - One job of each kind runs at a time (`WORKER_*_CONCURRENCY=1`). Measured locally: the API and
   worker together use about 130 MB idle and about 155 MB while compressing and converting.
 - Production shares the Neon database, Upstash database and Backblaze bucket used in development.
@@ -58,13 +60,13 @@ only with the shared `WEB_PROXY_KEY`.
 | Render                  | Website, API and worker         | No (sign up with GitHub) |
 | Neon, Upstash, Backblaze| Database, queue, files          | No (already created) |
 
-### A.2 Create both services on Render (you, about 15 minutes)
+### A.2 Create the services on Render (you, about 15 minutes)
 
 1. Merge the deployment pull request into `main`.
 2. Sign in at <https://dashboard.render.com> with GitHub and allow access to the `omniconvert`
    repository.
 3. **New → Blueprint →** pick `omniconvert`, branch `main`. Render reads `render.yaml` and lists
-   `omniconvert-api` and `omniconvert-web`.
+   `omniconvert-api`, `omniconvert-office` and `omniconvert-web`.
 4. In a terminal in the repository, print the values for the form (this shows secrets, so run it
    yourself and paste each value into the matching field):
 
@@ -77,14 +79,14 @@ only with the shared `WEB_PROXY_KEY`.
 5. **Apply.** The first builds take about 10 minutes.
 6. If Render gave a service a different address (a suffix such as `omniconvert-web-ab12`), run
    `node deploy/production-env.mjs render https://<web>.onrender.com https://<api>.onrender.com`
-   and update `CLIENT_URL`, `API_PUBLIC_URL` (API) and `NEXT_PUBLIC_SITE_URL`, `API_PROXY_TARGET`,
+   and update `CLIENT_URL`, `API_PUBLIC_URL`, `GOTENBERG_URL` (API) and `NEXT_PUBLIC_SITE_URL`, `API_PROXY_TARGET`,
    `API_URL` (website) under each service's **Environment** tab, then **Manual Deploy**.
 
 ### A.3 Check the live site
 
 1. `https://<web>/api/v1/health` → `"database":"connected","storage":"connected","queue":"connected"`.
 2. Merge two PDFs as a guest; download; *Delete now* → the download link expires.
-3. Compress PDF and PDF → JPG finish; Word → PDF shows *Temporarily unavailable*.
+3. Compress PDF, PDF → JPG, Edit PDF and Word → PDF finish.
 4. Sign up, sign out, sign in; the Dashboard lists the tasks.
 5. `https://<web>/robots.txt` and `/sitemap.xml` show the live address.
 
@@ -92,7 +94,23 @@ only with the shared `WEB_PROXY_KEY`.
 
 Add the site to Google Search Console (*URL prefix* property) and submit `https://<web>/sitemap.xml`.
 
-### A.5 Later: turning the Office tools on
+### A.5 The Office engine (`omniconvert-office`)
+
+A third free web service built from `docker/office-light`. A new Blueprint creates it. To add it to
+services that already run:
+
+1. **New → Web Service →** this repository, branch `main`, language **Docker**, region Singapore, plan
+   **Free**, Dockerfile path `docker/office-light/Dockerfile`, Docker context `docker/office-light`,
+   health check `/health`.
+2. Give it `OFFICE_ENGINE_KEY` (Render's **Generate** button). The address is public; the key keeps
+   strangers out.
+3. On the API set `GOTENBERG_URL` to the new service's address, the same `OFFICE_ENGINE_KEY`, and
+   `OFFICE_TOOLS_DISABLED=false`. On the website set `OFFICE_TOOLS_DISABLED=false`. Redeploy both.
+
+It sleeps like the other two; the first document after a quiet spell waits for it to wake. Pages in
+HTML → PDF are printed without scripts or network, so pictures must be inside the file.
+
+### A.6 A bigger machine instead
 
 Needs one machine with at least 2 GB of memory for the worker and Gotenberg. The free options all
 need a card for identity checks; Oracle Cloud's Always Free Ampere VM (4 cores, 24 GB) is the best
@@ -281,8 +299,8 @@ All on the **worker** (deploy/render-paid.yaml lists them; on the free setup the
 | --- | --- |
 | `AI_PROVIDER` | `openai`, `gemini` or `anthropic` |
 | `AI_API_KEY` | That service's API key |
-| `AI_MODEL` | Optional; defaults `gpt-4o-mini`, `gemini-2.5-flash`, `claude-haiku-5-5` |
-| `TRANSLATE_PROVIDER` | `deepl` or `google` |
+| `AI_MODEL` | Optional; defaults `gpt-4o-mini`, `gemini-3.5-flash-lite`, `claude-haiku-5-5` |
+| `TRANSLATE_PROVIDER` | `deepl`, `google` or `gemini`; empty with `AI_PROVIDER=gemini` uses the same Gemini key |
 | `TRANSLATE_API_KEY` | DeepL key (free keys end in `:fx`) or a Google Cloud Translation API key restricted to that API |
 | `SIGNING_P12_BASE64` | Your signing certificate (.p12/.pfx) as base64 |
 | `SIGNING_P12_PASSWORD` | Its password |

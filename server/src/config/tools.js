@@ -11,7 +11,7 @@
  *        T25 Redact, T26 Forms (Phase 17); T27 Scan, T28 Markdown, T29 Workflows (Phase 18)
  */
 
-const { SCHEMAS } = require('./structured');
+const { SCHEMAS, MAX_STRUCTURED_BYTES, MAX_EDITS_BYTES } = require('./structured');
 const { WORKFLOW_STEPS } = require('./workflows');
 
 const FILE_TYPES = Object.freeze({
@@ -134,8 +134,23 @@ const PLAIN_TEXT = /^[^\u0000-\u001f\u007f]*$/;
  * Settings made on the page in the website's editor (`editor` names which one): areas, page
  * order, form answers, workflow steps. Checked against SCHEMAS (config/structured.js).
  */
-const structured = ({ schema, label, editor, required = true, sealed = false }) =>
-  Object.freeze({ type: 'structured', schema: SCHEMAS[schema], label, editor, required, sealed });
+const structured = ({
+  schema,
+  label,
+  editor,
+  required = true,
+  sealed = false,
+  maxBytes = MAX_STRUCTURED_BYTES,
+}) =>
+  Object.freeze({
+    type: 'structured',
+    schema: SCHEMAS[schema],
+    label,
+    editor,
+    required,
+    sealed,
+    maxBytes,
+  });
 
 /**
  * Languages for Translate PDF and AI Summarizer (codes match worker/src/engines/languages.js;
@@ -430,7 +445,13 @@ const TASK_TOOLS = Object.freeze({
     minFiles: 1,
     tooFewHint: 'Add a PDF to edit.',
     options: Object.freeze({
-      edits: structured({ schema: 'edits', label: 'Changes', editor: 'edit' }),
+      edits: structured({
+        schema: 'edits',
+        label: 'Changes',
+        editor: 'edit',
+        sealed: true,
+        maxBytes: MAX_EDITS_BYTES,
+      }),
     }),
   }),
   // T24 (FR-T24-01…02): the original first, then the changed version.

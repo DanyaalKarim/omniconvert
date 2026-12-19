@@ -23,6 +23,19 @@ const REQUIRED = [
 
 const optional = (value) => (value && value.trim() !== '' ? value.trim() : null);
 
+/** Translate PDF's service; a Gemini key for AI Summarizer also translates if none is set. */
+function translateSettings(env) {
+  const provider = optional(env.TRANSLATE_PROVIDER)?.toLowerCase() ?? null;
+  if (!provider && optional(env.AI_PROVIDER)?.toLowerCase() === 'gemini') {
+    return { provider: 'gemini', apiKey: optional(env.AI_API_KEY), model: optional(env.AI_MODEL) };
+  }
+  return {
+    provider,
+    apiKey: optional(env.TRANSLATE_API_KEY),
+    model: provider === 'gemini' ? optional(env.AI_MODEL) : null,
+  };
+}
+
 function loadWorkerConfig(env = process.env) {
   const missing = REQUIRED.filter((key) => !env[key] || env[key].trim() === '');
   if (missing.length > 0) {
@@ -44,6 +57,8 @@ function loadWorkerConfig(env = process.env) {
     redisUrl: env.REDIS_URL,
     sentryDsn: env.SENTRY_DSN?.trim() || null,
     gotenbergUrl: env.GOTENBERG_URL || null,
+    // Set when GOTENBERG_URL is the light engine (docker/office-light) on a public address.
+    officeEngineKey: optional(env.OFFICE_ENGINE_KEY),
     // Optional outside services (placeholders until keys are added): AI Summarizer, Translate
     // PDF and the certificate for Sign PDF. Missing values leave those tools unavailable or, for
     // signing, use a self-signed certificate.
@@ -52,10 +67,7 @@ function loadWorkerConfig(env = process.env) {
       apiKey: optional(env.AI_API_KEY),
       model: optional(env.AI_MODEL),
     }),
-    translate: Object.freeze({
-      provider: optional(env.TRANSLATE_PROVIDER)?.toLowerCase() ?? null,
-      apiKey: optional(env.TRANSLATE_API_KEY),
-    }),
+    translate: Object.freeze(translateSettings(env)),
     signing: Object.freeze({
       p12Base64: optional(env.SIGNING_P12_BASE64),
       p12Password: env.SIGNING_P12_PASSWORD ?? null,

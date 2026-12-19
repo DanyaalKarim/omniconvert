@@ -59,8 +59,10 @@ function translatedBlocks(pages, lookup) {
  */
 function createTranslatePdf(settings = {}) {
   const translator = createTranslator(settings);
-  const gotenbergUrl = settings.gotenbergUrl?.replace(/\/+$/, '') || null;
-  const fetchImpl = settings.fetchImpl ?? fetch;
+  // The Office engine's own fetch carries its key; the translation service never sees it.
+  const office = settings.office ?? settings;
+  const gotenbergUrl = office.gotenbergUrl?.replace(/\/+$/, '') || null;
+  const fetchImpl = office.fetchImpl ?? fetch;
 
   return async function translatePdf({
     inputs,
@@ -126,7 +128,7 @@ function createTranslatePdf(settings = {}) {
           outputPath: pdfPath,
           signal,
           fetchImpl,
-          retryDelaysMs: settings.retryDelaysMs ?? RETRY_DELAYS_MS,
+          retryDelaysMs: office.retryDelaysMs ?? RETRY_DELAYS_MS,
           noun: 'Translated PDF',
         });
         files.push({

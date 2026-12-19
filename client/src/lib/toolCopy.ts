@@ -261,7 +261,7 @@ const COPY: Record<string, ToolCopy> = {
     busy: 'Saving…',
     ready: 'Your PDF is edited',
     outputLabel: 'edited PDF',
-    workspaceHint: 'Add text or boxes on the page below.',
+    workspaceHint: 'Change text, add text and pictures, or draw on the page below.',
   },
   'compare-pdf': {
     noun: 'PDFs',
